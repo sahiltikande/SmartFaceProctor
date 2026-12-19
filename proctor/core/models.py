@@ -80,7 +80,7 @@ class Exam(models.Model):
     date = models.DateTimeField()
     duration_minutes = models.PositiveIntegerField()
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, limit_choices_to={'role': 'Faculty'})
-    sheet_url = models.URLField(blank=True, null=True)
+    sheet_file = models.FileField(upload_to='uploaded_sheets/', null=True, blank=True)
     is_selective = models.BooleanField(default=False, help_text="If True, only assigned students can take this exam")
     warning_limit = models.IntegerField(default=3)
     absence_threshold = models.IntegerField(default=10)  # seconds before counting as absent
@@ -269,7 +269,8 @@ class NotificationRead(models.Model):
     student = models.ForeignKey(User, on_delete=models.CASCADE, limit_choices_to={'role': 'Student'})
     exam = models.ForeignKey(Exam, on_delete=models.CASCADE)
     marked_read_at = models.DateTimeField(auto_now_add=True)
-    
+    is_deleted = models.BooleanField(default=False)
+
     class Meta:
         unique_together = ('student', 'exam')
         ordering = ['-marked_read_at']

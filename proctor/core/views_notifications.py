@@ -43,8 +43,15 @@ def student_notifications(request):
     read_exam_ids = set(NotificationRead.objects.filter(
         student=user
     ).values_list('exam_id', flat=True))
-    
+
+    # Exams whose notifications the student deleted are hidden
+    deleted_exam_ids = set(NotificationRead.objects.filter(
+        student=user, is_deleted=True
+    ).values_list('exam_id', flat=True))
+
     for exam in all_exams:
+        if exam.id in deleted_exam_ids:
+            continue
         exam_end_time = exam.date + timedelta(minutes=exam.duration_minutes)
         time_diff = (exam.date - current_time).total_seconds()
         
@@ -155,7 +162,8 @@ def bulk_notification_action(request):
             # Mark selected notifications as unread
             NotificationRead.objects.filter(
                 student=request.user,
-                exam_id__in=exam_ids
+                exam_id__in=exam_ids,
+                is_deleted=False
             ).delete()
             
             return JsonResponse({
@@ -164,26 +172,14 @@ def bulk_notification_action(request):
             })
         
         elif action == 'delete':
-            # Delete notification read status (hide from view)
-            deleted_count = NotificationRead.objects.filter(
-                student=request.user,
-                exam_id__in=exam_ids
-            ).update(is_deleted=True)
-            
-            # If NotificationRead doesn't have is_deleted field, create new records
-            for exam_id in exam_ids:
-                try:
-                    exam = Exam.objects.get(id=exam_id)
-                    obj, created = NotificationRead.objects.get_or_create(
-                        student=request.user,
-                        exam=exam
-                    )
-                    # Mark as deleted (you may need to add this field to the model)
-                    if hasattr(obj, 'is_deleted'):
-                        obj.is_deleted = True
-                        obj.save()
-                except Exam.DoesNotExist:
-                    continue
+            # Hide the notifications: mark existing records deleted and
+            # create deleted records for exams that were never marked read.
+            for exam in Exam.objects.filter(id__in=exam_ids):
+                NotificationRead.objects.update_or_create(
+                    student=request.user,
+                    exam=exam,
+                    defaults={'is_deleted': True}
+                )
             
             return JsonResponse({
                 'success': True,

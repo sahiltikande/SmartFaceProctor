@@ -1,0 +1,77 @@
+{% extends 'admin_base.html' %}
+
+{% block title %}Bug Report #{{ bug.id }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="fas fa-bug me-2"></i>Bug Report #{{ bug.id }}</h2>
+        <a href="{% url 'admin_bug_reports' %}" class="btn btn-outline-secondary">
+            <i class="fas fa-arrow-left me-1"></i>Back to Bug Reports
+        </a>
+    </div>
+
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h4 class="mb-2">{{ bug.title }}</h4>
+                    <div class="mb-3">
+                        <span class="badge bg-secondary">{{ bug.get_bug_type_display }}</span>
+                        <span class="badge bg-{% if bug.priority == 'high' %}danger{% elif bug.priority == 'medium' %}warning text-dark{% else %}info text-dark{% endif %}">
+                            {{ bug.get_priority_display }} priority
+                        </span>
+                        <span class="badge bg-{% if bug.status == 'resolved' or bug.status == 'closed' %}success{% elif bug.status == 'in_progress' %}primary{% else %}dark{% endif %}">
+                            {{ bug.get_status_display }}
+                        </span>
+                    </div>
+                    <h6 class="text-muted">Description</h6>
+                    <p style="white-space: pre-wrap;">{{ bug.description }}</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card shadow-sm mb-4">
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Reported by</span><span>{{ bug.reporter.get_full_name|default:bug.reporter.username }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Email</span><span>{{ bug.reporter.email }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Browser</span><span>{{ bug.browser|default:"—" }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Created</span><span>{{ bug.created_at|date:"M d, Y H:i" }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Updated</span><span>{{ bug.updated_at|date:"M d, Y H:i" }}</span></li>
+                </ul>
+            </div>
+
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white"><strong>Update</strong></div>
+                <div class="card-body">
+                    <form method="POST">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="update">
+                        <label class="form-label">Status</label>
+                        <select name="status" class="form-select mb-3">
+                            {% for value, label in statuses %}
+                                <option value="{{ value }}" {% if bug.status == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                        <label class="form-label">Priority</label>
+                        <select name="priority" class="form-select mb-3">
+                            {% for value, label in priorities %}
+                                <option value="{{ value }}" {% if bug.priority == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-primary w-100"><i class="fas fa-save me-1"></i>Save</button>
+                    </form>
+                </div>
+            </div>
+
+            <form method="POST" onsubmit="return confirm('Delete this bug report?');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="delete">
+                <button type="submit" class="btn btn-outline-danger w-100"><i class="fas fa-trash me-1"></i>Delete Report</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

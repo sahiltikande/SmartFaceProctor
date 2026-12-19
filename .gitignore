@@ -15,6 +15,7 @@ __pycache__/
 
 # Virtual env
 venv/
+venv*/
 .env/
 .venv/
 
@@ -26,3 +27,9 @@ media/
 # IDE
 .idea/
 .vscode/
+
+staticfiles/
+*.sqlite3
+*.log
+__pycache__/
+*.pyc

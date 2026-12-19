@@ -1,4 +1,5 @@
 {% extends 'student_base.html' %}
+{% block messages %}{% endblock %}
 
 {% block title %}My Profile{% endblock %}
 
@@ -271,6 +272,66 @@
         }, false);
     });
 })();
+
+// ----------------------
+// NEW: Dynamic dropdowns
+// ----------------------
+function updateSemesters() {
+    let deptId = document.getElementById("department").value;
+    let semSelect = document.getElementById("semester");
+    let divSelect = document.getElementById("division");
+
+    semSelect.innerHTML = "<option value=''>Select Semester</option>";
+    divSelect.innerHTML = "<option value=''>Select Division</option>";
+    if (!deptId) {
+        return;
+    }
+
+    fetch(`/get-semesters/${deptId}/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error("Unable to load semesters.");
+            }
+            return response.json();
+        })
+        .then(data => {
+            data.semesters.forEach(sem => {
+                semSelect.innerHTML += `<option value="${sem.id}">${sem.name}</option>`;
+            });
+        })
+        .catch(error => {
+            console.error(error);
+        });
+}
+
+function updateDivisions() {
+    let semId = document.getElementById("semester").value;
+    let divSelect = document.getElementById("division");
+
+    divSelect.innerHTML = "<option value=''>Select Division</option>";
+    if (!semId) {
+        return;
+    }
+
+    fetch(`/get-divisions/${semId}/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error("Unable to load divisions.");
+            }
+            return response.json();
+        })
+        .then(data => {
+            data.divisions.forEach(div => {
+                divSelect.innerHTML += `<option value="${div.id}">${div.name}</option>`;
+            });
+        })
+        .catch(error => {
+            console.error(error);
+        });
+}
 </script>
+
+
+
 {% endblock %}
 {% endblock %}

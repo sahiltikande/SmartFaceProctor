@@ -216,11 +216,16 @@ def admin_user_detail(request, user_id):
                 messages.success(request, f'Password reset for {user.username}.')
         
         elif action == 'delete':
+            if user == request.user:
+                messages.error(request, 'You cannot delete your own account.')
+                return redirect('admin_user_detail', user_id=user.id)
             username = user.username
             user.delete()
             messages.success(request, f'User {username} deleted successfully.')
             return redirect('admin_users')
-    
+
+        return redirect('admin_user_detail', user_id=user.id)
+
     # Get user's submissions and violations
     submissions = Submission.objects.filter(student=user).order_by('-submitted_on')[:10]
     violations = Violation.objects.filter(student=user).order_by('-timestamp')[:10]
@@ -315,17 +320,47 @@ def admin_create_user(request):
 @admin_required
 def admin_import_users(request):
     """Import users from CSV"""
+    # Expected CSV header: username,email,role,first_name,last_name,password
+    # (first_name, last_name and password are optional; a random password is
+    # generated when password is empty).
     if request.method == 'POST':
         csv_file = request.FILES.get('csv_file')
-        if csv_file:
-            try:
-                mailer = SmartFaceProctorMailer()
-                mailer.import_users_from_csv(csv_file)
-                messages.success(request, 'Users imported successfully.')
-            except Exception as e:
-                messages.error(request, f'Error importing users: {str(e)}')
-    
-    return render(request, 'admin_import_users.html')
+        if not csv_file:
+            messages.error(request, 'Please choose a CSV file to import.')
+            return redirect('admin_users')
+        try:
+            import io
+            from django.utils.crypto import get_random_string
+            text = io.TextIOWrapper(csv_file.file, encoding='utf-8-sig')
+            reader = csv.DictReader(text)
+            valid_roles = {r[0] for r in User.ROLE_CHOICES}
+            created, skipped = 0, []
+            for line_no, row in enumerate(reader, start=2):
+                row = {(k or '').strip().lower(): (v or '').strip() for k, v in row.items()}
+                username, email = row.get('username', ''), row.get('email', '')
+                role = row.get('role', '').capitalize()
+                if not username or not email or role not in valid_roles:
+                    skipped.append(f'line {line_no}: missing username/email or invalid role')
+                    continue
+                if User.objects.filter(Q(username=username) | Q(email=email)).exists():
+                    skipped.append(f'line {line_no}: {username} already exists')
+                    continue
+                User.objects.create_user(
+                    username=username,
+                    email=email,
+                    password=row.get('password') or get_random_string(12),
+                    first_name=row.get('first_name', ''),
+                    last_name=row.get('last_name', ''),
+                    role=role,
+                )
+                created += 1
+            messages.success(request, f'Imported {created} user(s).')
+            if skipped:
+                messages.warning(request, f'Skipped {len(skipped)} row(s): ' + '; '.join(skipped[:5]))
+        except Exception as e:
+            messages.error(request, f'Error importing users: {str(e)}')
+
+    return redirect('admin_users')
 
 
 @admin_required
@@ -365,21 +400,19 @@ def admin_exam_create(request):
         date = request.POST.get('date')
         time = request.POST.get('time')
         duration_minutes = request.POST.get('duration_minutes')
-        sheet_url = request.POST.get('sheet_url', '').strip()
         
         try:
             # Combine date and time
             from datetime import datetime
             exam_datetime = datetime.strptime(f"{date} {time}", "%Y-%m-%d %H:%M")
             
-            # Create the exam
+            # Create the exam (Excel file upload now required via faculty interface)
             exam = Exam.objects.create(
                 title=title,
                 description=description,
                 date=exam_datetime,
                 duration_minutes=int(duration_minutes),
-                created_by=request.user,
-                sheet_url=sheet_url if sheet_url else None
+                created_by=request.user
             )
             
             messages.success(request, f'Exam "{title}" created successfully.')
@@ -402,19 +435,28 @@ def admin_exam_detail(request, exam_id):
         action = request.POST.get('action')
         
         if action == 'update':
-            exam.title = request.POST.get('title', '')
-            exam.description = request.POST.get('description', '')
-            exam.duration_minutes = int(request.POST.get('duration_minutes', 0))
-            exam.sheet_url = request.POST.get('sheet_url', '')
-            exam.save()
-            messages.success(request, f'Exam {exam.title} updated successfully.')
-        
+            try:
+                duration = int(request.POST.get('duration_minutes', exam.duration_minutes))
+            except (TypeError, ValueError):
+                duration = 0
+            title = request.POST.get('title', '').strip()
+            if not title or duration < 1:
+                messages.error(request, 'Title is required and duration must be at least 1 minute.')
+            else:
+                exam.title = title
+                exam.description = request.POST.get('description', '')
+                exam.duration_minutes = duration
+                exam.save()
+                messages.success(request, f'Exam {exam.title} updated successfully.')
+
         elif action == 'delete':
             title = exam.title
             exam.delete()
             messages.success(request, f'Exam {title} deleted successfully.')
             return redirect('admin_exams')
-    
+
+        return redirect('admin_exam_detail', exam_id=exam.id)
+
     # Get exam statistics
     questions = Question.objects.filter(exam=exam)
     submissions = Submission.objects.filter(exam=exam).order_by('-submitted_on')
@@ -669,6 +711,8 @@ def admin_bug_detail(request, bug_id):
             bug.delete()
             messages.success(request, f'Bug report "{title}" deleted successfully.')
             return redirect('admin_bug_reports')
+        
+        return redirect('admin_bug_detail', bug_id=bug.id)
     
     context = {
         'admin': request.user,
@@ -767,7 +811,73 @@ def admin_export_data(request):
                 violation.type, violation.timestamp
             ])
     
+    elif data_type == 'bugs':
+        response['Content-Disposition'] = 'attachment; filename="bug_reports.csv"'
+        writer = csv.writer(response)
+        writer.writerow(['ID', 'Title', 'Type', 'Priority', 'Status', 'Reporter', 'Created At'])
+        
+        for bug in BugReport.objects.select_related('reporter').all():
+            writer.writerow([
+                bug.id, bug.title, bug.get_bug_type_display(), bug.get_priority_display(),
+                bug.get_status_display(), bug.reporter.username, bug.created_at
+            ])
+    
     return response
+
+
+def _redirect_back(request, fallback):
+    """Redirect to the referring page (keeps list filters) if it is on this site."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    referer = request.META.get('HTTP_REFERER')
+    if referer and url_has_allowed_host_and_scheme(referer, allowed_hosts={request.get_host()}):
+        return redirect(referer)
+    return redirect(fallback)
+
+
+@admin_required
+@require_POST
+def admin_submission_action(request, submission_id):
+    """Grade (override score) or delete a submission."""
+    submission = get_object_or_404(Submission, id=submission_id)
+    action = request.POST.get('action')
+    if action == 'grade':
+        try:
+            score = float(request.POST.get('score', ''))
+        except ValueError:
+            score = -1
+        if not 0 <= score <= 100:
+            messages.error(request, 'Score must be a number between 0 and 100.')
+        else:
+            submission.score = score
+            submission.save()
+            messages.success(request, f'Score for {submission.student.username} updated to {score:g}.')
+    elif action == 'delete':
+        submission.delete()
+        messages.success(request, 'Submission deleted.')
+    return _redirect_back(request, 'admin_submissions')
+
+
+@admin_required
+def admin_violation_detail(request, violation_id):
+    """GET: violation details as JSON. POST action=delete: delete it."""
+    violation = get_object_or_404(Violation.objects.select_related('student', 'exam'), id=violation_id)
+    if request.method == 'POST':
+        if request.POST.get('action') == 'delete':
+            violation.delete()
+            messages.success(request, 'Violation deleted.')
+        return _redirect_back(request, 'admin_violations')
+    return JsonResponse({
+        'id': violation.id,
+        'student_name': violation.student.get_full_name() or violation.student.username,
+        'student_username': violation.student.username,
+        'student_email': violation.student.email,
+        'exam_name': violation.exam.title,
+        'exam_date': timezone.localtime(violation.exam.date).strftime('%b %d, %Y %H:%M'),
+        'violation_type': violation.type,
+        'timestamp': timezone.localtime(violation.timestamp).strftime('%b %d, %Y %H:%M:%S'),
+        'description': violation.message or violation.details or '',
+        'frozen': violation.is_frozen,
+    })
 
 
 def admin_logout(request):

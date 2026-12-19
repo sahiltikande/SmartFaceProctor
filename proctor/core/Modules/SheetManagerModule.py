@@ -1,35 +1,102 @@
-import gspread
-from google.oauth2.service_account import Credentials
-from urllib.parse import urlparse
-import re
 import os
-from django.conf import settings
-
-def extract_sheet_id(sheet_url):
-    """Extract the sheet ID from a Google Sheets URL."""
-    match = re.search(r'/d/([a-zA-Z0-9-_]+)', sheet_url)
-    if match:
-        return match.group(1)
-    raise ValueError('Invalid Google Sheet URL')
+import re
+import pandas as pd
 
 
-def get_questions_from_sheet(sheet_url, credentials_path='config/credentials.json', worksheet_index=0):
-    # Make the path absolute relative to the Django BASE_DIR
-    abs_credentials_path = os.path.join(settings.BASE_DIR, 'core', credentials_path)
-    scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-    creds = Credentials.from_service_account_file(abs_credentials_path, scopes=scopes)
-    client = gspread.authorize(creds)
-    sheet_id = extract_sheet_id(sheet_url)
-    sheet = client.open_by_key(sheet_id)
-    worksheet = sheet.get_worksheet(worksheet_index)
-    all_data = worksheet.get_all_values()
-    if not all_data:
-        return []
-    headers = all_data[0]
-    questions = [dict(zip(headers, row)) for row in all_data[1:]]
+# Accepted header spellings (compared case-insensitively, ignoring spaces/underscores).
+# Supports both the downloadable template (Questions, Option A..D) and the
+# format described in the scheduling guide (question, option1..option4).
+_COLUMN_ALIASES = {
+    "question": ["question", "questions", "questiontext"],
+    "option1": ["option1", "optiona", "a"],
+    "option2": ["option2", "optionb", "b"],
+    "option3": ["option3", "optionc", "c"],
+    "option4": ["option4", "optiond", "d"],
+    "answer": ["answer", "correctanswer", "correctoption", "ans"],
+}
+
+_LETTERS = ["A", "B", "C", "D"]
+
+
+def _norm_header(name):
+    return re.sub(r"[\s_\-]+", "", str(name)).lower()
+
+
+def _cell(value):
+    """Convert a cell to a clean string; empty cells (NaN) become ''."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def _normalize_answer(raw, options):
+    """
+    Return the answer as a letter A-D, which is what the exam page submits.
+    Accepts: 'A'..'D', '1'..'4', 'Option B', 'Option 2', or the full option text.
+    Falls back to the upper-cased raw value if nothing matches.
+    """
+    ans = raw.strip()
+    if not ans:
+        return ""
+    compact = _norm_header(ans).upper()          # "Option B" -> "OPTIONB"
+    compact = compact.replace("OPTION", "")
+    if compact in _LETTERS:
+        return compact
+    if compact in {"1", "2", "3", "4"}:
+        return _LETTERS[int(compact) - 1]
+    for letter, text in zip(_LETTERS, options):
+        if text and ans.lower() == text.lower():
+            return letter
+    return ans.upper()
+
+
+def get_questions_from_excel(file_path):
+    """
+    Reads an Excel file and returns questions as dictionaries with keys:
+    question, option1, option2, option3, option4, answer (answer is A-D).
+    """
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"Excel file not found: {file_path}")
+
+    try:
+        df = pd.read_excel(file_path)
+    except Exception as e:
+        raise ValueError(f"Error reading Excel file: {str(e)}")
+
+    if df.empty:
+        raise ValueError("The Excel file is empty")
+
+    # Map our canonical keys to the actual column names in the file
+    headers = {_norm_header(c): c for c in df.columns}
+    column_for = {}
+    for key, aliases in _COLUMN_ALIASES.items():
+        for alias in aliases:
+            if alias in headers:
+                column_for[key] = headers[alias]
+                break
+
+    missing = [k for k in ("question", "option1", "option2", "answer") if k not in column_for]
+    if missing:
+        raise ValueError(
+            "Missing required column(s): " + ", ".join(missing) +
+            ". Expected headers like: Questions, Option A, Option B, Option C, Option D, Answer"
+        )
+
+    questions = []
+    for _, row in df.iterrows():
+        q = {key: _cell(row.get(col)) for key, col in column_for.items()}
+        for key in _COLUMN_ALIASES:
+            q.setdefault(key, "")
+        if not q["question"]:
+            continue
+        q["answer"] = _normalize_answer(
+            q["answer"], [q["option1"], q["option2"], q["option3"], q["option4"]]
+        )
+        questions.append(q)
+
+    if not questions:
+        raise ValueError("No valid questions found in the Excel file")
+
     return questions
-
-# if __name__ == "__main__":
-#     #extract_sheet_id('https://docs.google.com/spreadsheets/d/1USlaahbuzmbDO9FKAdRHC-TJ7Ll1YH3i2gv0C0gznG8/edit?gid=0#gid=0')
-#     questions = get_questions_from_sheet('https://docs.google.com/spreadsheets/d/1USlaahbuzmbDO9FKAdRHC-TJ7Ll1YH3i2gv0C0gznG8/edit?gid=0#gid=0')
-#     print(questions)

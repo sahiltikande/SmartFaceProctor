@@ -225,19 +225,20 @@
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Import Users from Sheets</h5>
+                <h5 class="modal-title">Import Users from CSV</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form method="post" action="{% url 'admin_import_users' %}">
+            <form method="post" action="{% url 'admin_import_users' %}" enctype="multipart/form-data">
                 {% csrf_token %}
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label">Sheet URL *</label>
-                        <input type="text" name="sheet_url" class="form-control" required>
+                        <label class="form-label">CSV File *</label>
+                        <input type="file" name="csv_file" class="form-control" accept=".csv" required>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label">Range *</label>
-                        <input type="text" name="range" class="form-control" required>
+                    <div class="alert alert-info small mb-0">
+                        <strong>Required columns:</strong> <code>username, email, role</code><br>
+                        <strong>Optional:</strong> <code>first_name, last_name, password</code><br>
+                        Role must be Student, Faculty or Admin. A random password is set when the password column is empty.
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -252,29 +253,22 @@
 <script>
 function editUser(userId) {
     // Redirect to edit page
-    window.location.href = `/customadmin/users/${userId}/edit/`;
+    // The user detail page contains the edit form
+    window.location.href = `/customadmin/users/${userId}/`;
 }
 
 function deleteUser(userId) {
-    if (confirm('Are you sure you want to delete this user? This action cannot be undone.')) {
-        fetch(`/customadmin/users/${userId}/delete/`, {
-            method: 'POST',
-            headers: {
-                'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value,
-                'Content-Type': 'application/json',
-            },
-        })
-        .then(response => {
-            if (response.ok) {
-                location.reload();
-            } else {
-                alert('Error deleting user. Please try again.');
-            }
-        })
-        .catch(error => {
-            alert('Error deleting user. Please try again.');
-        });
+    if (!confirm('Are you sure you want to delete this user? This action cannot be undone.')) {
+        return;
     }
+    // admin_user_detail handles action=delete and redirects back to the list
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = `/customadmin/users/${userId}/`;
+    form.innerHTML = `<input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">` +
+                     `<input type="hidden" name="action" value="delete">`;
+    document.body.appendChild(form);
+    form.submit();
 }
 </script>
 {% endblock %}

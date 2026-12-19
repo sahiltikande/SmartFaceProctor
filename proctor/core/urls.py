@@ -5,6 +5,7 @@ from . import session_admin_views
 from . import faculty_monitoring_views
 from . import views_notifications
 from . import views_student_results
+from . import faculty_monitoring_views_end_exam
 
 urlpatterns = [
     path('', views.home, name='home'),  # Make home the default landing page
@@ -37,6 +38,7 @@ urlpatterns = [
     
     # Faculty Monitoring & Analytics
     path('faculty/live-monitoring/', faculty_monitoring_views.faculty_live_monitoring, name='faculty_live_monitoring'),
+    path('faculty/end-exam/', faculty_monitoring_views_end_exam.end_exam, name='end_exam'),
     path('faculty/cancel-freeze/', faculty_monitoring_views.cancel_freeze, name='cancel_freeze'),
     path('faculty/reset-attempt/', faculty_monitoring_views.reset_exam_attempt, name='reset_exam_attempt'),
     path('faculty/violations/<int:exam_id>/<int:student_id>/', faculty_monitoring_views.student_violations_detail, name='student_violations_detail'),
@@ -57,6 +59,7 @@ urlpatterns = [
     path('student/mcq-exam/<int:exam_id>/', views.mcq_exam, name='mcq_exam'),
     path('student/start-mcq-exam/<int:exam_id>/', views.start_mcq_exam, name='start_mcq_exam'),
     path('student/submit-exam/<int:exam_id>/', views.submit_exam, name='submit_exam'),
+    path('student/save-progress/', views.save_progress, name='save_progress'),
     path('student/exam-instructions/<int:exam_id>/', views.exam_instructions, name='exam_instructions'),
     path('student/exam-results/<int:exam_id>/', views.exam_results, name='exam_results'),
     path('student/exam-review/<int:exam_id>/', views.exam_review, name='exam_review'),
@@ -85,7 +88,9 @@ urlpatterns = [
     path('customadmin/exams/<int:exam_id>/', admin_views.admin_exam_detail, name='admin_exam_detail'),
     path('customadmin/exams/<int:exam_id>/assignments/', admin_views.admin_exam_assignments, name='admin_exam_assignments'),
     path('customadmin/submissions/', admin_views.admin_submissions, name='admin_submissions'),
+    path('customadmin/submissions/<int:submission_id>/action/', admin_views.admin_submission_action, name='admin_submission_action'),
     path('customadmin/violations/', admin_views.admin_violations, name='admin_violations'),
+    path('customadmin/violations/<int:violation_id>/', admin_views.admin_violation_detail, name='admin_violation_detail'),
     path('customadmin/bugs/', admin_views.admin_bug_reports, name='admin_bug_reports'),
     path('customadmin/bugs/<int:bug_id>/', admin_views.admin_bug_detail, name='admin_bug_detail'),
     path('customadmin/settings/', admin_views.admin_system_settings, name='admin_system_settings'),
@@ -98,4 +103,9 @@ urlpatterns = [
     path('customadmin/sessions/', session_admin_views.admin_session_monitor, name='admin_session_monitor'),
     path('customadmin/sessions/user/<int:user_id>/', session_admin_views.admin_user_sessions, name='admin_user_sessions'),
     path('customadmin/sessions/action/', session_admin_views.admin_session_action, name='admin_session_action'),
+
+
+    path('get-semesters/<int:dept_id>/', views.get_semesters_api, name='get_semesters'),
+    path('get-divisions/<int:sem_id>/', views.get_divisions_api, name='get_divisions'),
+
 ]

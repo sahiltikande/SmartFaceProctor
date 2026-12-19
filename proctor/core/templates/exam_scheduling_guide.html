@@ -273,7 +273,7 @@
 <div class="guide-container">
     <div class="guide-header">
         <h1>📚 Exam Scheduling Guide</h1>
-        <p>Learn how to schedule exams using Google Sheets</p>
+        <p>Learn how to schedule an exam by uploading an Excel question file</p>
     </div>
     
     <div class="download-section">
@@ -289,16 +289,11 @@
         <div class="step">
             <div class="step-title">
                 <span class="step-number">1</span>
-                Upload Template to Google Drive
+                Open the Template
             </div>
             <div class="step-content">
-                <p>After downloading the template:</p>
-                <ul>
-                    <li>Go to <strong>Google Drive</strong></li>
-                    <li>Click <strong>"New"</strong> → <strong>"File upload"</strong></li>
-                    <li>Select the downloaded <code>QuestionsProctor.xlsx</code> file</li>
-                    <li>Once uploaded, <strong>right-click</strong> the file and select <strong>"Open with Google Sheets"</strong></li>
-                </ul>
+                <p>Open the downloaded <code>QuestionsProctor.xlsx</code> in Microsoft Excel, LibreOffice Calc or Google Sheets.
+                If you edit it in Google Sheets, export it again with <strong>File → Download → Microsoft Excel (.xlsx)</strong>.</p>
             </div>
         </div>
         
@@ -308,18 +303,18 @@
                 Fill in Your Questions
             </div>
             <div class="step-content">
-                <p>The template has the following structure:</p>
+                <p>Add one question per row using these columns:</p>
                 <div class="template-preview">
                     <h4>Template Format</h4>
                     <table class="template-table">
                         <thead>
                             <tr>
-                                <th>question</th>
-                                <th>option1</th>
-                                <th>option2</th>
-                                <th>option3</th>
-                                <th>option4</th>
-                                <th>answer</th>
+                                <th>Questions</th>
+                                <th>Option A</th>
+                                <th>Option B</th>
+                                <th>Option C</th>
+                                <th>Option D</th>
+                                <th>Answer</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -329,7 +324,7 @@
                                 <td>4</td>
                                 <td>5</td>
                                 <td>6</td>
-                                <td>4</td>
+                                <td>B</td>
                             </tr>
                             <tr>
                                 <td>Capital of France?</td>
@@ -337,7 +332,7 @@
                                 <td>Paris</td>
                                 <td>Berlin</td>
                                 <td>Madrid</td>
-                                <td>Paris</td>
+                                <td>B</td>
                             </tr>
                         </tbody>
                     </table>
@@ -345,10 +340,11 @@
                 <div class="warning-box">
                     <h3><i class="fas fa-exclamation-triangle"></i> Important Rules</h3>
                     <p>
-                        • <strong>Do NOT</strong> change column headers<br>
-                        • The <strong>answer</strong> column must match <strong>exactly</strong> with one of the options<br>
-                        • All fields are <strong>required</strong> - no empty cells<br>
-                        • Use simple text only - no formulas or special characters
+                        • Keep the column headers as they are (the QuestionID column is optional)<br>
+                        • The <strong>Answer</strong> column should be the letter of the correct option: <strong>A, B, C or D</strong>
+                          (the full option text, 1–4, or "Option B" are also accepted)<br>
+                        • Every question needs at least Options A and B<br>
+                        • Use plain text only - no formulas
                     </p>
                 </div>
             </div>
@@ -357,67 +353,21 @@
         <div class="step">
             <div class="step-title">
                 <span class="step-number">3</span>
-                Share Sheet with Proctor System
+                Schedule and Preview
             </div>
             <div class="step-content">
-                <p><strong>This is the MOST IMPORTANT step!</strong></p>
+                <p>Go to the <strong>Schedule Exam</strong> page and:</p>
                 <ol>
-                    <li>Click the <strong>"Share"</strong> button in the top-right corner of Google Sheets</li>
-                    <li>In the "Add people and groups" field, paste this email:</li>
-                </ol>
-                <div class="email-highlight">
-                    proctor-api@proctorsystemapi.iam.gserviceaccount.com
-                </div>
-                <ol start="3">
-                    <li>Set the role to <strong>"Editor"</strong></li>
-                    <li>Click <strong>"Send"</strong></li>
-                </ol>
-                <div class="success-box">
-                    <h3><i class="fas fa-check-circle"></i> Why This is Needed</h3>
-                    <p>
-                        The Proctor System needs <strong>Editor</strong> access to read your questions from Google Sheets.
-                        This is a secure service account that only accesses sheets you explicitly share.
-                    </p>
-                </div>
-            </div>
-        </div>
-        
-        <div class="step">
-            <div class="step-title">
-                <span class="step-number">4</span>
-                Copy the Google Sheet Link
-            </div>
-            <div class="step-content">
-                <p>After sharing the sheet:</p>
-                <ol>
-                    <li>Click the <strong>"Share"</strong> button again</li>
-                    <li>Click <strong>"Copy link"</strong></li>
-                    <li>OR simply copy the URL from your browser's address bar</li>
-                </ol>
-                <p>The link will look like this:</p>
-                <div class="code-block">
-https://docs.google.com/spreadsheets/d/1abc...xyz/edit
-                </div>
-            </div>
-        </div>
-        
-        <div class="step">
-            <div class="step-title">
-                <span class="step-number">5</span>
-                Schedule Your Exam
-            </div>
-            <div class="step-content">
-                <p>Go back to the <strong>Schedule Exam</strong> page and:</p>
-                <ol>
-                    <li>Fill in all exam details (title, date, time, duration, etc.)</li>
-                    <li>Paste the Google Sheets link in the <strong>"Google Sheets Link"</strong> field</li>
-                    <li>Click <strong>"Schedule Exam"</strong></li>
+                    <li>Fill in the exam details (title, date, time, duration, warning limit, absence threshold)</li>
+                    <li>Choose your file in the <strong>"Upload Question Sheet"</strong> field</li>
+                    <li>Click <strong>"Preview"</strong> and check that every question, option and answer is correct</li>
+                    <li>Confirm to schedule the exam</li>
                 </ol>
                 <div class="success-box">
                     <h3><i class="fas fa-check-circle"></i> Done!</h3>
                     <p>
-                        Your exam is now scheduled! The system will automatically fetch questions from your Google Sheet
-                        when students start the exam.
+                        Your exam is scheduled and its questions are saved. To change questions later, open
+                        <strong>My Exams → Edit</strong> and upload a new file.
                     </p>
                 </div>
             </div>
@@ -427,11 +377,11 @@ https://docs.google.com/spreadsheets/d/1abc...xyz/edit
     <div class="warning-box">
         <h3><i class="fas fa-info-circle"></i> Troubleshooting</h3>
         <p>
-            <strong>If the exam doesn't load questions:</strong><br>
-            • Check that you shared the sheet with the correct email<br>
-            • Ensure the email has <strong>Editor</strong> permissions (not Viewer)<br>
-            • Verify all column headers match exactly: question, option1, option2, option3, option4, answer<br>
-            • Make sure the answer matches one of the options exactly (case-sensitive)
+            <strong>If your questions are not accepted:</strong><br>
+            • Make sure the file is saved as <strong>.xlsx</strong> (not .xls or .csv)<br>
+            • Check that the first row contains the headers: Questions, Option A, Option B, Option C, Option D, Answer<br>
+            • Make sure no question row is left with an empty Questions cell<br>
+            • If the preview shows the wrong answer, use the letters A–D in the Answer column
         </p>
     </div>
     

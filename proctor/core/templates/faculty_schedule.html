@@ -1,4 +1,5 @@
 {% extends 'faculty_base.html' %}
+{% block messages %}{% endblock %}
 
 {% block title %}Schedule Exam - Proctoring System{% endblock %}
 
@@ -331,7 +332,7 @@
     </div>
     
     <div class="schedule-form-card">
-        <form method="post" action="{% url 'schedule_exam_preview' %}">
+        <form method="post" action="{% url 'schedule_exam_preview' %}" enctype="multipart/form-data">
             {% csrf_token %}
             <div class="form-row">
                 <div class="form-group">
@@ -373,10 +374,17 @@
                     </select>
                 </div>
             </div>
-            <div class="form-group">
+            <!-- <div class="form-group">
                 <label for="sheetUrl">Google Sheet URL (Questions)</label>
                 <input type="url" class="form-control" id="sheetUrl" name="sheetUrl" placeholder="https://docs.google.com/spreadsheets/d/..." required>
+            </div> -->
+
+            <div class="form-group">
+                <label for="sheetFile">Upload Question Sheet</label>
+                <input type="file" id="sheetFile" name="sheet_file" class="form-control" accept=".xlsx" required>
+                <small class="text-muted">Upload an Excel (.xlsx) file containing your questions</small>
             </div>
+
             
             <!-- Student Selection Section -->
             <div class="form-group">

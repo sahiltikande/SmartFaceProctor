@@ -1,0 +1,9 @@
+1. Submit not working
+2. Accuracy (Result)
+3. Semester , division (dropdown)
+4. No Object Detection
+5. No gaze detection
+6. No person detection
+7. No audio detection
+8. Increase Camera radius
+9. Training and Testing Dataset

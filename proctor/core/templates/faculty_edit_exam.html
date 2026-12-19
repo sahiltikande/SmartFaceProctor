@@ -102,7 +102,7 @@
         <p>Update the exam details below</p>
     </div>
 
-    <form method="post" class="edit-form">
+    <form method="post" class="edit-form" enctype="multipart/form-data">
         {% csrf_token %}
         <div class="form-group">
             <label for="examName">Exam Title</label>
@@ -130,9 +130,14 @@
         </div>
 
         <div class="form-group">
-            <label for="sheetUrl">Google Sheet URL</label>
-            <input type="url" id="sheetUrl" name="sheetUrl" class="form-control" value="{{ exam.sheet_url }}">
-            <small class="text-muted">Only update if you want to change the questions</small>
+            <label for="absenceThreshold">Absence Threshold (seconds)</label>
+            <input type="number" id="absenceThreshold" name="absenceThreshold" class="form-control" value="{{ absence_threshold }}" min="1" required>
+        </div>
+
+        <div class="form-group">
+            <label for="sheetFile">Replace Questions (Excel .xlsx)</label>
+            <input type="file" id="sheetFile" name="sheet_file" class="form-control" accept=".xlsx">
+            <small style="display:block;margin-top:6px;color:#6b7280;">This exam currently has {{ question_count }} question{{ question_count|pluralize }}. Leave empty to keep them; uploading a file replaces all existing questions.</small>
         </div>
 
         <div class="button-group">

@@ -1,0 +1,148 @@
+{% extends 'admin_base.html' %}
+
+{% block title %}{{ exam.title }} - Exam Details{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <h2 class="mb-0"><i class="fas fa-file-alt me-2"></i>{{ exam.title }}</h2>
+        <div class="d-flex gap-2">
+            <a href="{% url 'admin_exam_assignments' exam.id %}" class="btn btn-outline-success"><i class="fas fa-user-plus me-1"></i>Assign Students</a>
+            <a href="{% url 'admin_exams' %}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1"></i>Back to Exams</a>
+        </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm text-center"><div class="card-body">
+                <div class="text-muted small">Date</div>
+                <div class="fw-bold">{{ exam.date|date:"M d, Y H:i" }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm text-center"><div class="card-body">
+                <div class="text-muted small">Questions</div>
+                <div class="fs-4 fw-bold text-primary">{{ questions|length }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm text-center"><div class="card-body">
+                <div class="text-muted small">Submissions</div>
+                <div class="fs-4 fw-bold text-success">{{ submissions|length }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm text-center"><div class="card-body">
+                <div class="text-muted small">Violations</div>
+                <div class="fs-4 fw-bold text-danger">{{ violations|length }}</div>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white"><strong><i class="fas fa-edit me-2"></i>Edit Exam</strong></div>
+                <div class="card-body">
+                    <form method="POST">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="update">
+                        <div class="mb-3">
+                            <label class="form-label">Title</label>
+                            <input type="text" name="title" class="form-control" value="{{ exam.title }}" required maxlength="100">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <textarea name="description" class="form-control" rows="3">{{ exam.description }}</textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Duration (minutes)</label>
+                            <input type="number" name="duration_minutes" class="form-control" value="{{ exam.duration_minutes }}" min="1" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i>Save Changes</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="card shadow-sm mb-4">
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Created by</span><span>{{ exam.created_by.get_full_name|default:exam.created_by.username }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Access</span><span>{% if exam.is_selective %}Assigned students only{% else %}All students{% endif %}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Warning limit</span><span>{{ exam.warning_limit }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Absence threshold</span><span>{{ exam.absence_threshold }}s</span></li>
+                </ul>
+            </div>
+            <div class="card shadow-sm border-danger">
+                <div class="card-body">
+                    <form method="POST" onsubmit="return confirm('Delete this exam with all its questions, submissions and violations?');">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="delete">
+                        <button type="submit" class="btn btn-danger w-100"><i class="fas fa-trash me-1"></i>Delete Exam</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Questions -->
+    <div class="card shadow-sm mt-4">
+        <div class="card-header bg-white"><strong>Questions</strong></div>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead><tr><th>#</th><th>Question</th><th>A</th><th>B</th><th>C</th><th>D</th><th>Answer</th></tr></thead>
+                <tbody>
+                {% for q in questions %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>{{ q.text }}</td>
+                        <td>{{ q.option_a }}</td><td>{{ q.option_b }}</td><td>{{ q.option_c }}</td><td>{{ q.option_d }}</td>
+                        <td><span class="badge bg-success">{{ q.answer }}</span></td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="7" class="text-center text-muted py-3">No questions.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="row g-4 mt-1">
+        <div class="col-lg-6">
+            <div class="card shadow-sm">
+                <div class="card-header bg-white"><strong>Submissions</strong></div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead><tr><th>Student</th><th>Score</th><th>Submitted</th></tr></thead>
+                        <tbody>
+                        {% for s in submissions %}
+                            <tr><td><a href="{% url 'admin_user_detail' s.student.id %}">{{ s.student.username }}</a></td><td>{{ s.score }}</td><td>{{ s.submitted_on|date:"M d, Y H:i" }}</td></tr>
+                        {% empty %}
+                            <tr><td colspan="3" class="text-center text-muted py-3">No submissions yet.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card shadow-sm">
+                <div class="card-header bg-white"><strong>Violations</strong></div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead><tr><th>Student</th><th>Type</th><th>Time</th></tr></thead>
+                        <tbody>
+                        {% for v in violations %}
+                            <tr><td>{{ v.student.username }}</td><td><span class="badge bg-warning text-dark">{{ v.type }}</span></td><td>{{ v.timestamp|date:"M d, H:i:s" }}</td></tr>
+                        {% empty %}
+                            <tr><td colspan="3" class="text-center text-muted py-3">No violations.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

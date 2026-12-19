@@ -287,6 +287,31 @@
         </ul>
     </nav>
 
+    {% block messages %}
+    {% if messages %}
+    <div class="sfp-messages">
+        {% for message in messages %}
+        <div class="sfp-msg sfp-msg-{% if message.tags == 'error' %}error{% else %}{{ message.tags|default:'info' }}{% endif %}" role="alert">
+            <span>{{ message|linebreaksbr }}</span>
+            <button type="button" class="sfp-msg-close" aria-label="Close" onclick="this.parentElement.remove()">&times;</button>
+        </div>
+        {% endfor %}
+    </div>
+    <style>
+        .sfp-messages { max-width: 1100px; margin: 16px auto 0; padding: 0 16px; }
+        .sfp-msg { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+                   padding: 12px 16px; margin-bottom: 10px; border-radius: 8px; border-left: 4px solid;
+                   font-size: 0.95rem; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+        .sfp-msg-success { background: #e8f7ee; border-color: #22a06b; color: #14532d; }
+        .sfp-msg-error   { background: #fdecec; border-color: #dc3545; color: #7f1d1d; }
+        .sfp-msg-warning { background: #fff7e6; border-color: #f59e0b; color: #78350f; }
+        .sfp-msg-info, .sfp-msg-debug { background: #e8f1fd; border-color: #3b82f6; color: #1e3a8a; }
+        .sfp-msg-close { background: none; border: 0; font-size: 1.3rem; line-height: 1; cursor: pointer;
+                         color: inherit; opacity: .6; padding: 0; }
+        .sfp-msg-close:hover { opacity: 1; }
+    </style>
+    {% endif %}
+    {% endblock %}
     {% block content %}{% endblock %}
 
     <footer class="footer">

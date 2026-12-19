@@ -234,11 +234,6 @@
             </div>
         </div>
         
-        <div class="detail-group">
-            <label>Sheet URL</label>
-            <input type="text" class="detail-input" value="{{ preview.sheet_url }}" readonly>
-        </div>
-        
         <div class="questions-section">
             <label>Questions</label>
             <div class="questions-list">
@@ -259,12 +254,6 @@
         
         <form method="post" action="{% url 'schedule_exam' %}">
             {% csrf_token %}
-            <input type="hidden" name="examName" value="{{ preview.title }}">
-            <input type="hidden" name="warningLimit" value="{{ preview.warning_limit }}">
-            <input type="hidden" name="examDate" value="{{ preview.exam_date }}">
-            <input type="hidden" name="examTime" value="{{ preview.exam_time }}">
-            <input type="hidden" name="freezeTime" value="{{ preview.duration }}">
-            <input type="hidden" name="sheetUrl" value="{{ preview.sheet_url }}">
             
             <div class="preview-actions">
                 <button type="submit" class="create-exam-btn">Create Exam</button>

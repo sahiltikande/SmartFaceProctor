@@ -334,6 +334,28 @@
             bsModal.show();
         }
     </script>
+    <script>
+    // Submit a POST request as a normal form (with CSRF token) so the server
+    // can redirect back and show a message.
+    function adminPost(url, fields) {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = url;
+        const all = Object.assign({csrfmiddlewaretoken: '{{ csrf_token }}'}, fields || {});
+        for (const [name, value] of Object.entries(all)) {
+            const input = document.createElement('input');
+            input.type = 'hidden'; input.name = name; input.value = value;
+            form.appendChild(input);
+        }
+        document.body.appendChild(form);
+        form.submit();
+    }
+    function escapeHtml(value) {
+        const div = document.createElement('div');
+        div.textContent = value == null ? '' : String(value);
+        return div.innerHTML;
+    }
+    </script>
     {% block extra_js %}{% endblock %}
 </body>
 </html>

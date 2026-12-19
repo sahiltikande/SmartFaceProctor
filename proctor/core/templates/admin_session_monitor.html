@@ -1,0 +1,135 @@
+{% extends 'admin_base.html' %}
+
+{% block title %}Session Monitor - Admin Panel{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <h2 class="mb-0"><i class="fas fa-clock me-2"></i>Session Monitor</h2>
+        <div class="d-flex gap-2">
+            <form method="POST">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="cleanup_expired">
+                <button type="submit" class="btn btn-outline-secondary"><i class="fas fa-broom me-1"></i>Clean Expired</button>
+            </form>
+            {% if total_suspicious %}
+            <form method="POST" onsubmit="return confirm('Log out all suspicious sessions?');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="terminate_suspicious">
+                <button type="submit" class="btn btn-danger"><i class="fas fa-user-slash me-1"></i>Terminate Suspicious</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+
+    <!-- Stats -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm text-center"><div class="card-body">
+                <div class="text-muted small">Active Sessions</div>
+                <div class="fs-3 fw-bold text-primary">{{ total_active }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm text-center"><div class="card-body">
+                <div class="text-muted small">In Exam</div>
+                <div class="fs-3 fw-bold text-success">{{ stats.exam_sessions|default:0 }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm text-center"><div class="card-body">
+                <div class="text-muted small">Expired</div>
+                <div class="fs-3 fw-bold text-secondary">{{ stats.expired_sessions|default:0 }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm text-center"><div class="card-body">
+                <div class="text-muted small">Suspicious</div>
+                <div class="fs-3 fw-bold {% if total_suspicious %}text-danger{% else %}text-secondary{% endif %}">{{ total_suspicious }}</div>
+            </div></div>
+        </div>
+    </div>
+
+    {% if stats.role_counts %}
+    <div class="mb-4">
+        {% for role, count in stats.role_counts.items %}
+            <span class="badge bg-light text-dark border me-1">{{ role }}: {{ count }}</span>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if suspicious_sessions %}
+    <div class="card shadow-sm border-danger mb-4">
+        <div class="card-header bg-danger text-white"><strong><i class="fas fa-exclamation-triangle me-2"></i>Suspicious Sessions</strong></div>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead><tr><th>Type</th><th>User ID</th><th>Details</th><th></th></tr></thead>
+                <tbody>
+                {% for s in suspicious_sessions %}
+                    <tr>
+                        <td><span class="badge bg-warning text-dark">{% if s.type == 'multiple_sessions' %}Multiple Sessions{% elif s.type == 'long_session' %}Long Session{% elif s.type == 'long_exam_session' %}Long Exam Session{% else %}{{ s.type }}{% endif %}</span></td>
+                        <td><a href="{% url 'admin_user_sessions' s.user_id %}">#{{ s.user_id }}</a></td>
+                        <td class="small text-muted">
+                            {% if s.session_count %}{{ s.session_count }} concurrent sessions{% endif %}
+                            {% if s.duration_hours %}{{ s.duration_hours|floatformat:1 }} hours{% endif %}
+                        </td>
+                        <td class="text-end">
+                            <form method="POST" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="terminate_session">
+                                <input type="hidden" name="session_key" value="{{ s.session_key }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Terminate</button>
+                            </form>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm">
+        <div class="card-header bg-white"><strong>Active Sessions</strong></div>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead>
+                    <tr><th>User</th><th>Role</th><th>IP Address</th><th>Status</th><th>Expires</th><th class="text-end">Actions</th></tr>
+                </thead>
+                <tbody>
+                {% for s in active_sessions %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'admin_user_detail' s.user.id %}">{{ s.user.username }}</a>
+                            {% if s.session_key == request.session.session_key %}<span class="badge bg-info text-dark ms-1">You</span>{% endif %}
+                        </td>
+                        <td>{{ s.user_role }}</td>
+                        <td><code>{{ s.ip_address }}</code></td>
+                        <td>
+                            {% if s.in_exam %}<span class="badge bg-success">In Exam</span>
+                            {% elif s.is_admin_session %}<span class="badge bg-dark">Admin</span>
+                            {% else %}<span class="badge bg-secondary">Browsing</span>{% endif %}
+                        </td>
+                        <td class="small">{{ s.expire_date|date:"M d, H:i" }}</td>
+                        <td class="text-end">
+                            <a href="{% url 'admin_user_sessions' s.user.id %}" class="btn btn-sm btn-outline-info" title="All sessions"><i class="fas fa-list"></i></a>
+                            {% if s.session_key != request.session.session_key %}
+                            <form method="POST" class="d-inline" onsubmit="return confirm('Terminate this session?');">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="terminate_session">
+                                <input type="hidden" name="session_key" value="{{ s.session_key }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Terminate"><i class="fas fa-power-off"></i></button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="6" class="text-center text-muted py-4">No active sessions.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

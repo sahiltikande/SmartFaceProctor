@@ -1,0 +1,165 @@
+{% extends 'admin_base.html' %}
+
+{% block title %}{{ user_obj.username }} - User Details{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="fas fa-user me-2"></i>{{ user_obj.get_full_name|default:user_obj.username }}</h2>
+        <div>
+            <a href="{% url 'admin_user_sessions' user_obj.id %}" class="btn btn-outline-primary">
+                <i class="fas fa-clock me-1"></i>Sessions
+            </a>
+            <a href="{% url 'admin_users' %}" class="btn btn-outline-secondary">
+                <i class="fas fa-arrow-left me-1"></i>Back to Users
+            </a>
+        </div>
+    </div>
+
+
+    <div class="row g-4">
+        <!-- Edit form -->
+        <div class="col-lg-7">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white"><strong><i class="fas fa-edit me-2"></i>Edit User</strong></div>
+                <div class="card-body">
+                    <form method="POST">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="update">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Username</label>
+                                <input type="text" class="form-control" value="{{ user_obj.username }}" disabled>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Email</label>
+                                <input type="email" name="email" class="form-control" value="{{ user_obj.email }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">First Name</label>
+                                <input type="text" name="first_name" class="form-control" value="{{ user_obj.first_name }}">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Last Name</label>
+                                <input type="text" name="last_name" class="form-control" value="{{ user_obj.last_name }}">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Role</label>
+                                <select name="role" class="form-select" required>
+                                    {% for value, label in roles %}
+                                        <option value="{{ value }}" {% if user_obj.role == value %}selected{% endif %}>{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-6 d-flex align-items-end">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="is_active" id="isActive" {% if user_obj.is_active %}checked{% endif %}>
+                                    <label class="form-check-label" for="isActive">Active</label>
+                                </div>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-primary mt-4"><i class="fas fa-save me-1"></i>Save Changes</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Info + actions -->
+        <div class="col-lg-5">
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white"><strong><i class="fas fa-id-card me-2"></i>Profile</strong></div>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Department</span><span>{{ user_obj.department|default:"—" }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Semester</span><span>{{ user_obj.semester.name|default:"—" }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Division</span><span>{{ user_obj.division.name|default:"—" }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Mobile</span><span>{{ user_obj.mobile_number|default:"—" }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Joined</span><span>{{ user_obj.date_joined|date:"M d, Y" }}</span></li>
+                    <li class="list-group-item d-flex justify-content-between"><span class="text-muted">Last Login</span><span>{{ user_obj.last_login|date:"M d, Y H:i"|default:"Never" }}</span></li>
+                </ul>
+            </div>
+
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white"><strong><i class="fas fa-key me-2"></i>Reset Password</strong></div>
+                <div class="card-body">
+                    <form method="POST" class="d-flex gap-2">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="reset_password">
+                        <input type="password" name="new_password" class="form-control" placeholder="New password" minlength="8" required autocomplete="new-password">
+                        <button type="submit" class="btn btn-warning text-nowrap">Reset</button>
+                    </form>
+                </div>
+            </div>
+
+            {% if user_obj != request.user %}
+            <div class="card shadow-sm border-danger">
+                <div class="card-body">
+                    <form method="POST" onsubmit="return confirm('Delete {{ user_obj.username|escapejs }}? This cannot be undone.');">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="delete">
+                        <button type="submit" class="btn btn-danger w-100"><i class="fas fa-trash me-1"></i>Delete User</button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Activity -->
+    <div class="row g-4 mt-1">
+        {% if user_obj.role == 'Student' %}
+        <div class="col-lg-6">
+            <div class="card shadow-sm">
+                <div class="card-header bg-white"><strong>Recent Submissions</strong></div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead><tr><th>Exam</th><th>Score</th><th>Submitted</th></tr></thead>
+                        <tbody>
+                        {% for s in submissions %}
+                            <tr><td>{{ s.exam.title }}</td><td>{{ s.score }}</td><td>{{ s.submitted_on|date:"M d, Y H:i" }}</td></tr>
+                        {% empty %}
+                            <tr><td colspan="3" class="text-center text-muted py-3">No submissions yet.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card shadow-sm">
+                <div class="card-header bg-white"><strong>Recent Violations</strong></div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead><tr><th>Exam</th><th>Type</th><th>Time</th></tr></thead>
+                        <tbody>
+                        {% for v in violations %}
+                            <tr><td>{{ v.exam.title }}</td><td><span class="badge bg-warning text-dark">{{ v.type }}</span></td><td>{{ v.timestamp|date:"M d, Y H:i" }}</td></tr>
+                        {% empty %}
+                            <tr><td colspan="3" class="text-center text-muted py-3">No violations.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="col-12">
+            <div class="card shadow-sm">
+                <div class="card-header bg-white"><strong>Exams Created</strong></div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead><tr><th>Title</th><th>Date</th><th>Duration</th></tr></thead>
+                        <tbody>
+                        {% for e in exams_created %}
+                            <tr><td>{{ e.title }}</td><td>{{ e.date|date:"M d, Y H:i" }}</td><td>{{ e.duration_minutes }} min</td></tr>
+                        {% empty %}
+                            <tr><td colspan="3" class="text-center text-muted py-3">No exams created.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

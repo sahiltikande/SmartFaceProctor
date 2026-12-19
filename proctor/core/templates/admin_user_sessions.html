@@ -1,0 +1,61 @@
+{% extends 'admin_base.html' %}
+
+{% block title %}Sessions - {{ target_user.username }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <h2 class="mb-0"><i class="fas fa-clock me-2"></i>Sessions for {{ target_user.username }}
+            <span class="badge bg-secondary fs-6 align-middle">{{ session_count }}</span>
+        </h2>
+        <div class="d-flex gap-2">
+            {% if session_count %}
+            <form method="POST" onsubmit="return confirm('Log {{ target_user.username|escapejs }} out of all sessions?');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="terminate_all">
+                <button type="submit" class="btn btn-danger"><i class="fas fa-user-slash me-1"></i>Terminate All</button>
+            </form>
+            {% endif %}
+            <a href="{% url 'admin_session_monitor' %}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1"></i>Session Monitor</a>
+        </div>
+    </div>
+
+
+    <div class="card shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead>
+                    <tr><th>IP Address</th><th>Browser</th><th>Status</th><th>Expires</th><th class="text-end">Action</th></tr>
+                </thead>
+                <tbody>
+                {% for s in user_sessions %}
+                    <tr>
+                        <td><code>{{ s.ip_address }}</code></td>
+                        <td class="small text-muted text-truncate" style="max-width: 320px;" title="{{ s.user_agent }}">{{ s.user_agent }}</td>
+                        <td>
+                            {% if s.in_exam %}<span class="badge bg-success">In Exam</span>
+                            {% elif s.is_admin_session %}<span class="badge bg-dark">Admin</span>
+                            {% else %}<span class="badge bg-secondary">Browsing</span>{% endif %}
+                            {% if s.session_key == request.session.session_key %}<span class="badge bg-info text-dark">You</span>{% endif %}
+                        </td>
+                        <td class="small">{{ s.expire_date|date:"M d, Y H:i" }}</td>
+                        <td class="text-end">
+                            {% if s.session_key != request.session.session_key %}
+                            <form method="POST" class="d-inline" onsubmit="return confirm('Terminate this session?');">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="terminate_session">
+                                <input type="hidden" name="session_key" value="{{ s.session_key }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-power-off me-1"></i>Terminate</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5" class="text-center text-muted py-4">This user has no active sessions.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

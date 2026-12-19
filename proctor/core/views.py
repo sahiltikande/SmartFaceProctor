@@ -2,7 +2,7 @@ from django.shortcuts import render, redirect
 from django.http import StreamingHttpResponse, JsonResponse
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
-from .models import Exam, Submission, Violation, Department, User, ExamAttempt
+from .models import Exam, Submission, Violation, Department, Semester, Division, User, ExamAttempt
 import cv2
 import numpy as np
 from django.utils import timezone
@@ -14,7 +14,8 @@ from django.views.decorators.http import require_POST, require_http_methods
 from django.http import HttpResponseRedirect
 from django.urls import reverse
 from .models import Exam, Question, BugReport
-from .Modules.SheetManagerModule import get_questions_from_sheet
+#from .Modules.SheetManagerModule import get_questions_from_sheet
+from .Modules.SheetManagerModule import get_questions_from_excel
 import json
 from django.core.mail import send_mail
 from django.conf import settings
@@ -24,6 +25,20 @@ from .FaceModules.DistractionDetectionModule import DistractionDetector
 import base64
 from io import BytesIO
 from PIL import Image
+# at top of proctor/core/views.py (merge with existing imports)
+import os
+import uuid
+from django.conf import settings
+from django.shortcuts import render, redirect
+from django.urls import reverse
+from django.http import HttpResponseRedirect, JsonResponse
+from django.contrib import messages
+from django.views.decorators.http import require_POST
+from django.contrib.auth.decorators import login_required
+from django.utils import timezone
+from .Modules.SheetManagerModule import get_questions_from_excel  # uses your excel parser
+from .models import Exam, Question, User, ExamAssignment
+
 
 distraction_detector = DistractionDetector()
 
@@ -570,117 +585,231 @@ def logout_view(request):
 
 @login_required
 @require_POST
+
+@login_required
+@require_POST
 def schedule_exam(request):
-	if request.user.role != 'Faculty':
-		return JsonResponse({'error': 'Unauthorized'}, status=403)
+    if request.user.role != 'Faculty':
+        return JsonResponse({'error': 'Unauthorized'}, status=403)
+
+    # Retrieve data from session
+    exam_preview = request.session.get('exam_preview')
+    if not exam_preview:
+        messages.error(request, 'Session expired. Please schedule the exam again.')
+        return HttpResponseRedirect(reverse('schedule_exam_page'))
+
+    title = exam_preview.get('title')
+    warning_limit = int(exam_preview.get('warning_limit', 3))
+    absence_threshold = int(exam_preview.get('absenceThreshold', 10))
+    exam_date = exam_preview.get('exam_date')
+    exam_time = exam_preview.get('exam_time')
+    freeze_time = int(exam_preview.get('freeze_time', 60))
+    questions = exam_preview.get('questions', [])
+    student_selection = exam_preview.get('student_selection', 'all')
+
+    if not questions:
+        messages.error(request, 'No questions found in session. Please schedule the exam again.')
+        return HttpResponseRedirect(reverse('schedule_exam_page'))
+
+    try:
+        # Combine date + time
+        from datetime import datetime
+        date_str = f"{exam_date} {exam_time}"
+        naive_date = datetime.strptime(date_str, "%Y-%m-%d %H:%M")
+
+        if timezone.is_naive(naive_date):
+            date = timezone.make_aware(naive_date, timezone.get_current_timezone())
+        else:
+            date = naive_date
+
+        # Create exam
+        exam = Exam.objects.create(
+            title=title,
+            date=date,
+            duration_minutes=freeze_time,
+            created_by=request.user,
+            description=f"Warning Limit: {warning_limit}, Absence Threshold: {absence_threshold}s",
+            warning_limit=warning_limit,
+            absence_threshold=absence_threshold
+        )
+
+        # Save questions in DB
+        for q in questions:
+            Question.objects.create(
+                exam=exam,
+                text=q.get('text', ''),
+                option_a=q.get('option_a', ''),
+                option_b=q.get('option_b', ''),
+                option_c=q.get('option_c', ''),
+                option_d=q.get('option_d', ''),
+                answer=q.get('answer', '')
+            )
+
+        # --------------------------
+        # ASSIGN STUDENTS
+        #--------------------------
+        from .models import User, ExamAssignment
+
+        if student_selection == 'department':
+            department_ids = exam_preview.get('department_ids', [])
+            students = User.objects.filter(role='Student', department_id__in=department_ids)
+
+        elif student_selection == 'division':
+            division_ids = exam_preview.get('division_ids', [])
+            students = User.objects.filter(role='Student', division_id__in=division_ids)
+
+        elif student_selection == 'manual':
+            student_ids = exam_preview.get('student_ids', [])
+            students = User.objects.filter(role='Student', id__in=student_ids)
+
+        else:
+            students = User.objects.filter(role='Student', is_active=True)
+
+        for student in students:
+            ExamAssignment.objects.get_or_create(
+                exam=exam,
+                student=student,
+                defaults={'assigned_by': request.user}
+            )
+
+        # Clear session data
+        if 'exam_preview' in request.session:
+            del request.session['exam_preview']
+        request.session.modified = True
+
+        messages.success(request, f'Exam "{title}" created with {len(questions)} questions!')
+        return HttpResponseRedirect(reverse('faculty_exams'))
+
+    except Exception as e:
+        messages.error(request, f'Error scheduling exam: {str(e)}')
+        import traceback
+        traceback.print_exc()
+        return HttpResponseRedirect(reverse('schedule_exam_page'))
+
+
+
+# def schedule_exam(request):
+# 	if request.user.role != 'Faculty':
+# 		return JsonResponse({'error': 'Unauthorized'}, status=403)
 	
-	title = request.POST.get('examName')
-	warning_limit = int(request.POST.get('warningLimit', 3))
-	absence_threshold = int(request.POST.get('absenceThreshold', 10))
-	exam_date = request.POST.get('examDate')
-	exam_time = request.POST.get('examTime')
-	freeze_time = request.POST.get('freezeTime')
-	sheet_url = request.POST.get('sheetUrl')
+# 	title = request.POST.get('examName')
+# 	warning_limit = int(request.POST.get('warningLimit', 3))
+# 	absence_threshold = int(request.POST.get('absenceThreshold', 10))
+# 	exam_date = request.POST.get('examDate')
+# 	exam_time = request.POST.get('examTime')
+# 	freeze_time = request.POST.get('freezeTime')
+# 	sheet_url = request.POST.get('sheetUrl')
 	
-	# Validate exam data
-	from .Modules.ExamValidationModule import validate_exam_data
-	validation_result = validate_exam_data(title, exam_date, exam_time, freeze_time, sheet_url)
+# 	# Validate exam data
+# 	from .Modules.ExamValidationModule import validate_exam_data
+# 	validation_result = validate_exam_data(title, exam_date, exam_time, freeze_time, sheet_url)
 	
-	if not validation_result['is_valid']:
-		# Return validation errors
-		error_message = "Validation failed:\n" + "\n".join(validation_result['errors'])
-		if validation_result['warnings']:
-			error_message += "\n\nWarnings:\n" + "\n".join(validation_result['warnings'])
-		messages.error(request, error_message)
-		return HttpResponseRedirect(reverse('schedule_exam_page'))
+# 	if not validation_result['is_valid']:
+# 		# Return validation errors
+# 		error_message = "Validation failed:\n" + "\n".join(validation_result['errors'])
+# 		if validation_result['warnings']:
+# 			error_message += "\n\nWarnings:\n" + "\n".join(validation_result['warnings'])
+# 		messages.error(request, error_message)
+# 		return HttpResponseRedirect(reverse('schedule_exam_page'))
 	
-	# If there are warnings, show them but continue
-	if (validation_result['warnings']):
-		warning_message = "Warnings:\n" + "\n".join(validation_result['warnings'])
-		messages.warning(request, warning_message)
+# 	# If there are warnings, show them but continue
+# 	if (validation_result['warnings']):
+# 		warning_message = "Warnings:\n" + "\n".join(validation_result['warnings'])
+# 		messages.warning(request, warning_message)
 	
-	try:
-		# Combine date and time
-		from datetime import datetime
-		date_str = f"{exam_date} {exam_time}"
-		naive_date = datetime.strptime(date_str, "%Y-%m-%d %H:%M")
-		# Make timezone-aware using the current timezone
-		if timezone.is_naive(naive_date):
-			current_tz = timezone.get_current_timezone()
-			date = timezone.make_aware(naive_date, current_tz)
-		else:
-			date = naive_date
-		duration_minutes = int(freeze_time)
+# 	try:
+# 		# Combine date and time
+# 		from datetime import datetime
+# 		date_str = f"{exam_date} {exam_time}"
+# 		naive_date = datetime.strptime(date_str, "%Y-%m-%d %H:%M")
+# 		# Make timezone-aware using the current timezone
+# 		if timezone.is_naive(naive_date):
+# 			current_tz = timezone.get_current_timezone()
+# 			date = timezone.make_aware(naive_date, current_tz)
+# 		else:
+# 			date = naive_date
+# 		duration_minutes = int(freeze_time)
 		
-		# Handle student selection
-		student_selection = request.POST.get('student_selection', 'all')  # 'all', 'division', 'manual'
-		is_selective = False
+# 		# Handle student selection
+# 		student_selection = request.POST.get('student_selection', 'all')  # 'all', 'division', 'manual'
+# 		is_selective = False
 		
-		# Create Exam with warning_limit and absence_threshold
-		exam = Exam.objects.create(
-			title=title,
-			date=date,
-			duration_minutes=duration_minutes,
-			created_by=request.user,
-			sheet_url=sheet_url,
-			description=f"Warning Limit: {warning_limit}, Absence Threshold: {absence_threshold}s",
-			is_selective=(student_selection != 'all'),
-			warning_limit=warning_limit,
-			absence_threshold=absence_threshold
-		)
+# 		# Create Exam with warning_limit and absence_threshold
+# 		exam = Exam.objects.create(
+# 			title=title,
+# 			date=date,
+# 			duration_minutes=duration_minutes,
+# 			created_by=request.user,
+# 			sheet_url=sheet_url,
+# 			description=f"Warning Limit: {warning_limit}, Absence Threshold: {absence_threshold}s",
+# 			is_selective=(student_selection != 'all'),
+# 			warning_limit=warning_limit,
+# 			absence_threshold=absence_threshold
+# 		)
 		
-		# Extract and save questions
-		questions = get_questions_from_sheet(sheet_url)
-		for q in questions:
-			Question.objects.create(
-				exam=exam,
-				text=q.get('Questions', ''),
-				option_a=q.get('Option A', ''),
-				option_b=q.get('Option B', ''),
-				option_c=q.get('Option C', ''),
-				option_d=q.get('Option D', ''),
-				answer=q.get('Answer', '')
-			)
+# 		# Extract and save questions
+# 		#questions = get_questions_from_sheet(sheet_url)
+#         # Load questions from uploaded file
+# excel_file = request.FILES.get("sheet_file")
+# file_path = f"core/uploaded_sheets/{excel_file.name}"
+
+# # Save file
+# with open(file_path, "wb+") as destination:
+#     for chunk in excel_file.chunks():
+#         destination.write(chunk)
+
+# # Extract questions
+# questions = get_questions_from_excel(file_path)
+# for q in questions:
+# 			Question.objects.create(
+# 				exam=exam,
+# 				text=q.get('Questions', ''),
+# 				option_a=q.get('Option A', ''),
+# 				option_b=q.get('Option B', ''),
+# 				option_c=q.get('Option C', ''),
+# 				option_d=q.get('Option D', ''),
+# 				answer=q.get('Answer', '')
+# 			)
 		
-		# Assign students based on selection
-		from .models import User, ExamAssignment
-		if student_selection == 'department':
-			department_ids = request.POST.getlist('department_ids')
-			if department_ids:
-				students = User.objects.filter(role='Student', department_id__in=department_ids, is_active=True)
-				for student in students:
-					ExamAssignment.objects.get_or_create(
-						exam=exam,
-						student=student,
-						defaults={'assigned_by': request.user, 'is_active': True}
-					)
-		elif student_selection == 'division':
-			division_ids = request.POST.getlist('division_ids')
-			if division_ids:
-				students = User.objects.filter(role='Student', division_id__in=division_ids, is_active=True)
-				for student in students:
-					ExamAssignment.objects.get_or_create(
-						exam=exam,
-						student=student,
-						defaults={'assigned_by': request.user, 'is_active': True}
-					)
-		elif student_selection == 'manual':
-			student_ids = request.POST.getlist('student_ids')
-			if student_ids:
-				students = User.objects.filter(role='Student', id__in=student_ids, is_active=True)
-				for student in students:
-					ExamAssignment.objects.get_or_create(
-						exam=exam,
-						student=student,
-						defaults={'assigned_by': request.user, 'is_active': True}
-					)
+# 		# Assign students based on selection
+# 		from .models import User, ExamAssignment
+# 		if student_selection == 'department':
+# 			department_ids = request.POST.getlist('department_ids')
+# 			if department_ids:
+# 				students = User.objects.filter(role='Student', department_id__in=department_ids, is_active=True)
+# 				for student in students:
+# 					ExamAssignment.objects.get_or_create(
+# 						exam=exam,
+# 						student=student,
+# 						defaults={'assigned_by': request.user, 'is_active': True}
+# 					)
+# 		elif student_selection == 'division':
+# 			division_ids = request.POST.getlist('division_ids')
+# 			if division_ids:
+# 				students = User.objects.filter(role='Student', division_id__in=division_ids, is_active=True)
+# 				for student in students:
+# 					ExamAssignment.objects.get_or_create(
+# 						exam=exam,
+# 						student=student,
+# 						defaults={'assigned_by': request.user, 'is_active': True}
+# 					)
+# 		elif student_selection == 'manual':
+# 			student_ids = request.POST.getlist('student_ids')
+# 			if student_ids:
+# 				students = User.objects.filter(role='Student', id__in=student_ids, is_active=True)
+# 				for student in students:
+# 					ExamAssignment.objects.get_or_create(
+# 						exam=exam,
+# 						student=student,
+# 						defaults={'assigned_by': request.user, 'is_active': True}
+# 					)
 		
-		messages.success(request, f'Exam "{title}" scheduled successfully with {len(questions)} questions!')
-		return HttpResponseRedirect(reverse('faculty_exams'))
+# 		messages.success(request, f'Exam "{title}" scheduled successfully with {len(questions)} questions!')
+# 		return HttpResponseRedirect(reverse('faculty_exams'))
 		
-	except Exception as e:
-		messages.error(request, f'Error scheduling exam: {str(e)}')
-		return HttpResponseRedirect(reverse('schedule_exam_page'))
+# 	except Exception as e:
+# 		messages.error(request, f'Error scheduling exam: {str(e)}')
+# 		return HttpResponseRedirect(reverse('schedule_exam_page'))
 
 @login_required
 def schedule_exam_preview(request):
@@ -688,39 +817,94 @@ def schedule_exam_preview(request):
 		return redirect('schedule_exam_page')
 	if request.user.role != 'Faculty':
 		return redirect('student_dashboard')
+	
 	# Collect form data
 	title = request.POST.get('examName')
 	warning_limit = request.POST.get('warningLimit')
 	exam_date = request.POST.get('examDate')
 	exam_time = request.POST.get('examTime')
 	freeze_time = request.POST.get('freezeTime')
-	sheet_url = request.POST.get('sheetUrl')
-	# Validate and fetch questions
+	absenceThreshold = request.POST.get('absenceThreshold', 10)
+	student_selection = request.POST.get('student_selection', 'all')
+	excel_file = request.FILES.get("sheet_file")
+
+	# Validate exam data
 	from .Modules.ExamValidationModule import validate_exam_data
-	validation_result = validate_exam_data(title, exam_date, exam_time, freeze_time, sheet_url)
+	validation_result = validate_exam_data(title, exam_date, exam_time, freeze_time)
 	if not validation_result['is_valid']:
 		error_message = "Validation failed:\n" + "\n".join(validation_result['errors'])
 		if validation_result['warnings']:
 			error_message += "\n\nWarnings:\n" + "\n".join(validation_result['warnings'])
 		messages.error(request, error_message)
 		return redirect('schedule_exam_page')
+	
 	# Fetch questions for preview
 	try:
-		questions = get_questions_from_sheet(sheet_url)
+		if not excel_file:
+			messages.error(request, 'Please upload an Excel file.')
+			return redirect('schedule_exam_page')
+		
+		if not excel_file.name.endswith('.xlsx'):
+			messages.error(request, 'Please upload a valid Excel (.xlsx) file.')
+			return redirect('schedule_exam_page')
+		
+		# Save temporarily to process
+		import os
+		from django.conf import settings
+		from .Modules.SheetManagerModule import get_questions_from_excel
+		
+		temp_dir = os.path.join(settings.BASE_DIR, 'core', 'temp')
+		os.makedirs(temp_dir, exist_ok=True)
+		temp_path = os.path.join(temp_dir, excel_file.name)
+		
+		with open(temp_path, 'wb+') as destination:
+			for chunk in excel_file.chunks():
+				destination.write(chunk)
+		
+		questions = get_questions_from_excel(temp_path)
+		
+		if not questions:
+			os.remove(temp_path)
+			messages.error(request, 'No valid questions found in the Excel file.')
+			return redirect('schedule_exam_page')
+		
+		# Clean up temp file
+		os.remove(temp_path)
+		
 		# Normalize keys for template-safe access
 		normalized_questions = []
 		for q in questions:
 			normalized_questions.append({
-				'text': q.get('Questions', ''),
-				'option_a': q.get('Option A', ''),
-				'option_b': q.get('Option B', ''),
-				'option_c': q.get('Option C', ''),
-				'option_d': q.get('Option D', ''),
-				'answer': q.get('Answer', '')
+				'text': q.get('question', ''),
+				'option_a': q.get('option1', ''),
+				'option_b': q.get('option2', ''),
+				'option_c': q.get('option3', ''),
+				'option_d': q.get('option4', ''),
+				'answer': q.get('answer', '')
 			})
+		
+		# Store data in session for use after preview confirmation
+		request.session['exam_preview'] = {
+			'title': title,
+			'warning_limit': warning_limit,
+			'exam_date': exam_date,
+			'exam_time': exam_time,
+			'freeze_time': freeze_time,
+			'absenceThreshold': absenceThreshold,
+			'questions': normalized_questions,
+			'student_selection': student_selection,
+			'department_ids': request.POST.getlist('department_ids'),
+			'division_ids': request.POST.getlist('division_ids'),
+			'student_ids': request.POST.getlist('student_ids'),
+		}
+		request.session.modified = True
+		
 	except Exception as e:
-		messages.error(request, f'Error reading questions from sheet: {str(e)}')
+		messages.error(request, f'Error reading questions from Excel file: {str(e)}')
+		import traceback
+		traceback.print_exc()
 		return redirect('schedule_exam_page')
+
 	marks = len(questions)
 	return render(request, 'faculty_schedule_preview.html', {
 		'faculty': request.user,
@@ -730,16 +914,19 @@ def schedule_exam_preview(request):
 			'exam_date': exam_date,
 			'exam_time': exam_time,
 			'duration': freeze_time,
-			'sheet_url': sheet_url,
 			'questions': normalized_questions,
 			'marks': marks,
-			'question_count': len(questions)
+			'question_count': len(questions),
+			'absenceThreshold': absenceThreshold,
+			'student_selection': student_selection
 		}
 	})
 
 @login_required
+@require_POST
 def delete_exam(request, exam_id):
-	exam = Exam.objects.get(id=exam_id)
+	from django.shortcuts import get_object_or_404
+	exam = get_object_or_404(Exam, id=exam_id)
 	if request.user != exam.created_by:
 		return JsonResponse({'error': 'Unauthorized'}, status=403)
 	exam.delete()
@@ -1240,31 +1427,35 @@ def student_exams(request):
         'page_obj': 'page_obj' in locals() and page_obj or None
     }
     return render(request, 'student_exams.html', context)
-
 @login_required
 def student_profile(request):
     user = request.user
+
     if user.role != 'Student':
         return redirect('faculty_dashboard')
-    
+
+    from .models import Semester, Division
+
     departments = Department.objects.filter(is_active=True).order_by('name')
-    
-    # Get semesters and divisions based on selected department (optional models)
-    semesters = []
-    divisions = []
-    try:
-        from .models import Semester as _Semester, Division as _Division
-        if user.department:
-            semesters = _Semester.objects.filter(department=user.department, is_active=True).order_by('name')
-            if getattr(user, 'semester', None):
-                divisions = _Division.objects.filter(department=user.department, semester=user.semester, is_active=True).order_by('name')
-            else:
-                divisions = _Division.objects.filter(department=user.department, is_active=True).order_by('name')
-    except Exception:
-        pass
-    
+
+    # Load all active semesters and divisions by default
+    semesters = Semester.objects.filter(is_active=True).order_by('name')
+    divisions = Division.objects.filter(is_active=True).order_by('name')
+
+    # If department exists, filter semesters
+    if user.department:
+        semesters = semesters.filter(department=user.department)
+
+    # If semester exists, filter divisions
+    if user.department and user.semester:
+        divisions = divisions.filter(
+            department=user.department,
+            semester=user.semester
+        )
+    elif user.department:
+        divisions = divisions.filter(department=user.department)
+
     if request.method == 'POST':
-        # Update profile information
         user.first_name = request.POST.get('first_name', '')
         user.last_name = request.POST.get('last_name', '')
         user.dob = request.POST.get('dob')
@@ -1274,69 +1465,58 @@ def student_profile(request):
         user.branch = request.POST.get('branch')
         user.course = request.POST.get('course')
         user.current_semester = request.POST.get('current_semester')
-        
-        # Handle department selection
+
         department_id = request.POST.get('department')
         if department_id:
             try:
                 user.department = Department.objects.get(id=department_id, is_active=True)
-                # Reset semester and division if department changes
-                try:
-                    from .models import Semester as _Semester, Division as _Division
-                    semesters = _Semester.objects.filter(department=user.department, is_active=True).order_by('name')
-                    divisions = _Division.objects.filter(department=user.department, is_active=True).order_by('name')
-                except Exception:
-                    semesters = []
-                    divisions = []
             except Department.DoesNotExist:
                 messages.error(request, 'Selected department is not valid.')
                 return redirect('student_profile')
-        
-        # Handle semester selection
+
         semester_id = request.POST.get('semester')
         if semester_id:
             try:
-                from .models import Semester as _Semester, Division as _Division
-                user.semester = _Semester.objects.get(id=semester_id, department=user.department, is_active=True)
-                # Update divisions based on selected semester
-                divisions = _Division.objects.filter(department=user.department, semester=user.semester, is_active=True).order_by('name')
-            except Exception:
+                user.semester = Semester.objects.get(
+                    id=semester_id,
+                    department=user.department,
+                    is_active=True
+                )
+            except Semester.DoesNotExist:
                 messages.error(request, 'Selected semester is not valid.')
         else:
             user.semester = None
-        
-        # Handle division selection
+
         division_id = request.POST.get('division')
         if division_id:
             try:
-                from .models import Division as _Division
-                user.division = _Division.objects.get(id=division_id, department=user.department, is_active=True)
-            except Exception:
+                user.division = Division.objects.get(
+                    id=division_id,
+                    department=user.department,
+                    is_active=True
+                )
+            except Division.DoesNotExist:
                 messages.error(request, 'Selected division is not valid.')
         else:
             user.division = None
-        
-        # Check if essential fields are filled (simplified for student)
-        # Make sure profile is saved first
+
         user.save()
-        
-        # Check completion - only require basic fields for students
+
         required_fields = [
-            user.first_name, user.last_name, user.email, user.department
+            user.first_name,
+            user.last_name,
+            user.email,
+            user.department
         ]
-        
-        if all(required_fields):
-            user.is_profile_complete = True
-        else:
-            user.is_profile_complete = False
-        
+
+        user.is_profile_complete = all(required_fields)
         user.save()
-        
+
         if user.is_profile_complete:
             messages.success(request, 'Profile updated successfully!')
         else:
-            messages.warning(request, 'Please fill in name, email, and department to complete your profile.')
-    
+            messages.warning(request, 'Please fill required fields.')
+
     context = {
         'user': user,
         'departments': departments,
@@ -1344,6 +1524,7 @@ def student_profile(request):
         'divisions': divisions,
         'is_first_login': not user.is_profile_complete,
     }
+
     return render(request, 'student_profile.html', context)
 
 @login_required
@@ -1490,6 +1671,8 @@ def student_profile_update(request):
     context = {
         'user': user,
         'departments': departments,
+        'semesters': semesters,
+        'divisions': divisions,
         'is_first_login': not user.is_profile_complete,
     }
     return render(request, 'student_profile_update.html', context)
@@ -2022,10 +2205,9 @@ def check_database(request):
 	
 	return render(request, 'check_db.html')
 
-def get_semesters_api(request):
+def get_semesters_api(request, dept_id=None):
     """API endpoint to get semesters for a department"""
-    from django.http import JsonResponse
-    department_id = request.GET.get('department_id')
+    department_id = dept_id or request.GET.get('department_id')
     
     if not department_id:
         return JsonResponse({'error': 'department_id is required'}, status=400)
@@ -2045,29 +2227,33 @@ def get_semesters_api(request):
         return JsonResponse({'error': str(e)}, status=500)
 
 
-def get_divisions_api(request):
-    """API endpoint to get divisions for a department (optionally filtered by semester)"""
-    from django.http import JsonResponse
+def get_divisions_api(request, sem_id=None):
+    """API endpoint to get divisions for a semester."""
+    semester_id = sem_id or request.GET.get('semester_id')
     department_id = request.GET.get('department_id')
-    semester_id = request.GET.get('semester_id')
-    
-    if not department_id:
-        return JsonResponse({'error': 'department_id is required'}, status=400)
+
+    if not semester_id and not department_id:
+        return JsonResponse({'error': 'semester_id is required'}, status=400)
     
     try:
-        department = Department.objects.get(id=department_id, is_active=True)
-        try:
-            from .models import Division as _Division
-            divisions_query = _Division.objects.filter(department=department, is_active=True)
-            if semester_id:
-                divisions_query = divisions_query.filter(semester_id=semester_id)
-            divisions = divisions_query.order_by('name')
-            divisions_data = [{'id': d.id, 'name': d.name} for d in divisions]
-        except Exception:
-            divisions_data = []
+        from .models import Division as _Division, Semester as _Semester
+        if semester_id:
+            semester = _Semester.objects.get(id=semester_id, is_active=True)
+            divisions_query = _Division.objects.filter(
+                department=semester.department,
+                semester=semester,
+                is_active=True
+            )
+        else:
+            divisions_query = _Division.objects.filter(
+                department_id=department_id,
+                is_active=True
+            )
+        divisions = divisions_query.order_by('name')
+        divisions_data = [{'id': d.id, 'name': d.name} for d in divisions]
         return JsonResponse({'divisions': divisions_data})
-    except Department.DoesNotExist:
-        return JsonResponse({'error': 'Department not found'}, status=404)
+    except (_Semester.DoesNotExist, Department.DoesNotExist):
+        return JsonResponse({'error': 'Semester or department not found'}, status=404)
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
@@ -2124,50 +2310,93 @@ def edit_exam(request, exam_id):
     user = request.user
     if user.role != 'Faculty':
         return redirect('student_dashboard')
-    
+
     try:
         exam = Exam.objects.get(id=exam_id)
-        if request.user != exam.created_by:
-            messages.error(request, 'You can only edit your own exams.')
-            return redirect('faculty_exams')
-            
-        if request.method == 'POST':
-            title = request.POST.get('examName')
-            warning_limit = request.POST.get('warningLimit')
-            exam_date = request.POST.get('examDate')
-            exam_time = request.POST.get('examTime')
-            duration_minutes = request.POST.get('duration')
-            sheet_url = request.POST.get('sheetUrl')
-            
-            from datetime import datetime
-            exam_datetime = datetime.strptime(f"{exam_date} {exam_time}", "%Y-%m-%d %H:%M")
-            
-            if timezone.is_naive(exam_datetime):
-                current_tz = timezone.get_current_timezone()
-                exam_datetime = timezone.make_aware(exam_datetime, current_tz)
-            
-            exam.title = title
-            exam.description = f"Warning Limit: {warning_limit}"
-            exam.date = exam_datetime
-            exam.duration_minutes = int(duration_minutes)
-            exam.sheet_url = sheet_url
-            exam.save()
-            
-            messages.success(request, 'Exam updated successfully!')
-            return redirect('faculty_exams')
-            
-        context = {
-            'faculty': user,
-            'exam': exam,
-            'exam_date': exam.date.strftime('%Y-%m-%d'),
-            'exam_time': exam.date.strftime('%H:%M'),
-            'warning_limit': exam.description.split(': ')[-1] if exam.description else ''
-        }
-        return render(request, 'faculty_edit_exam.html', context)
-        
     except Exam.DoesNotExist:
         messages.error(request, 'Exam not found.')
         return redirect('faculty_exams')
+
+    if request.user != exam.created_by:
+        messages.error(request, 'You can only edit your own exams.')
+        return redirect('faculty_exams')
+
+    if request.method == 'POST':
+        from datetime import datetime
+        title = (request.POST.get('examName') or '').strip()
+        exam_date = request.POST.get('examDate')
+        exam_time = request.POST.get('examTime')
+        try:
+            warning_limit = int(request.POST.get('warningLimit', exam.warning_limit))
+            absence_threshold = int(request.POST.get('absenceThreshold', exam.absence_threshold))
+            duration_minutes = int(request.POST.get('duration', exam.duration_minutes))
+            exam_datetime = datetime.strptime(f"{exam_date} {exam_time}", "%Y-%m-%d %H:%M")
+        except (TypeError, ValueError):
+            messages.error(request, 'Please enter a valid date, time and numeric values.')
+            return redirect('edit_exam', exam_id=exam.id)
+
+        if not title or warning_limit < 1 or absence_threshold < 1 or duration_minutes < 1:
+            messages.error(request, 'Title is required and all numbers must be at least 1.')
+            return redirect('edit_exam', exam_id=exam.id)
+
+        if timezone.is_naive(exam_datetime):
+            exam_datetime = timezone.make_aware(exam_datetime, timezone.get_current_timezone())
+
+        # Optional: replace questions from a new Excel file
+        uploaded_file = request.FILES.get('sheet_file')
+        if uploaded_file:
+            if not uploaded_file.name.lower().endswith('.xlsx'):
+                messages.error(request, 'Please upload a valid Excel (.xlsx) file.')
+                return redirect('edit_exam', exam_id=exam.id)
+            import tempfile
+            tmp = tempfile.NamedTemporaryFile(suffix='.xlsx', delete=False)
+            try:
+                for chunk in uploaded_file.chunks():
+                    tmp.write(chunk)
+                tmp.close()
+                questions = get_questions_from_excel(tmp.name)
+            except Exception as e:
+                messages.error(request, f'Could not read the Excel file: {e}')
+                return redirect('edit_exam', exam_id=exam.id)
+            finally:
+                tmp.close()
+                os.remove(tmp.name)
+
+            exam.questions.all().delete()
+            for q in questions:
+                Question.objects.create(
+                    exam=exam,
+                    text=q.get('question', ''),
+                    option_a=q.get('option1', ''),
+                    option_b=q.get('option2', ''),
+                    option_c=q.get('option3', ''),
+                    option_d=q.get('option4', ''),
+                    answer=q.get('answer', ''),
+                )
+
+        exam.title = title
+        exam.date = exam_datetime
+        exam.duration_minutes = duration_minutes
+        exam.warning_limit = warning_limit
+        exam.absence_threshold = absence_threshold
+        exam.description = f"Warning Limit: {warning_limit}, Absence Threshold: {absence_threshold}s"
+        exam.save()
+
+        messages.success(request, 'Exam updated successfully!')
+        return redirect('faculty_exams')
+
+    local_date = timezone.localtime(exam.date)
+    context = {
+        'faculty': user,
+        'exam': exam,
+        'exam_date': local_date.strftime('%Y-%m-%d'),
+        'exam_time': local_date.strftime('%H:%M'),
+        'warning_limit': exam.warning_limit,
+        'absence_threshold': exam.absence_threshold,
+        'question_count': exam.questions.count(),
+    }
+    return render(request, 'faculty_edit_exam.html', context)
+
 
 @login_required
 def check_exam_status(request, exam_id):
@@ -2512,208 +2741,6 @@ def log_violation(request):
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
 
-def test_otp_system(request):
-	"""Test view to debug OTP system"""
-	if request.method == 'POST':
-		email = request.POST.get('email')
-		if email:
-			try:
-				# Test user lookup
-				from .models import User
-				try:
-					user = User.objects.get(email=email)
-					print(f"✓ User found: {user.username}")
-				except User.DoesNotExist:
-					print(f"✗ User not found for email: {email}")
-					return JsonResponse({'error': 'User not found'})
-				
-				# Test if PasswordResetOTP model exists
-				try:
-					from .models import PasswordResetOTP
-					print("✓ PasswordResetOTP model imported successfully")
-				except ImportError as e:
-					print(f"✗ Failed to import PasswordResetOTP model: {e}")
-					return JsonResponse({'error': f'Model import failed: {e}'})
-				
-				# Test OTP creation
-				import random
-				otp = ''.join([str(random.randint(0, 9)) for _ in range(6)])
-				try:
-					otp_obj = PasswordResetOTP.objects.create(email=email, otp=otp)
-					print(f"✓ OTP created: {otp_obj.id}")
-				except Exception as e:
-					print(f"✗ Failed to create OTP: {e}")
-					return JsonResponse({'error': f'OTP creation failed: {e}'})
-				
-				# Test email sending
-				try:
-					from .Modules.send_email_using_sheets import SmartFaceProctorMailer
-					mailer = SmartFaceProctorMailer()
-					print("✓ Mailer created successfully")
-				except Exception as e:
-					print(f"✗ Failed to create mailer: {e}")
-					# Clean up OTP
-					otp_obj.delete()
-					return JsonResponse({'error': f'Mailer creation failed: {e}'})
-				
-				try:
-					result = mailer.send_otp_email(email, otp)
-					print(f"✓ Email result: {result}")
-				except Exception as e:
-					print(f"✗ Failed to send email: {e}")
-					# Clean up OTP
-					otp_obj.delete()
-					return JsonResponse({'error': f'Email sending failed: {e}'})
-				
-				# Clean up test OTP
-				otp_obj.delete()
-				
-				return JsonResponse({
-					'success': True,
-					'result': result,
-					'message': 'OTP system test completed'
-				})
-				
-			except Exception as e:
-				print(f"✗ Exception in test: {str(e)}")
-				import traceback
-				traceback.print_exc()
-				return JsonResponse({'error': str(e)})
-	
-	return render(request, 'test_otp.html')
-
-def check_database(request):
-	"""Simple view to check database models"""
-	if request.method == 'POST':
-		try:
-			from .models import User, PasswordResetOTP
-			
-			# Check User model
-			user_count = User.objects.count()
-			
-			# Check PasswordResetOTP model
-			try:
-				otp_count = PasswordResetOTP.objects.count()
-				otp_status = f"✓ PasswordResetOTP model exists, {otp_count} records"
-			except Exception as e:
-				otp_status = f"✗ PasswordResetOTP model error: {e}"
-			
-			# Check if we can create a test OTP
-			try:
-				test_otp = PasswordResetOTP.objects.create(
-					email="test@example.com", 
-					otp="123456"
-				)
-				test_otp.delete()  # Clean up
-				otp_create_status = "✓ Can create and delete OTP records"
-			except Exception as e:
-				otp_create_status = f"✗ Cannot create OTP records: {e}"
-			
-			return JsonResponse({
-				'success': True,
-				'user_count': user_count,
-				'otp_status': otp_status,
-				'otp_create_status': otp_create_status
-			})
-			
-		except Exception as e:
-			return JsonResponse({
-				'success': False,
-				'error': str(e)
-			})
-	
-	return render(request, 'check_db.html')
-
-def get_semesters_api(request):
-    """API endpoint to get semesters for a department"""
-    from django.http import JsonResponse
-    department_id = request.GET.get('department_id')
-    
-    if not department_id:
-        return JsonResponse({'error': 'department_id is required'}, status=400)
-    
-    try:
-        department = Department.objects.get(id=department_id, is_active=True)
-        semesters = Semester.objects.filter(department=department, is_active=True).order_by('name')
-        semesters_data = [{'id': s.id, 'name': s.name} for s in semesters]
-        return JsonResponse({'semesters': semesters_data})
-    except Department.DoesNotExist:
-        return JsonResponse({'error': 'Department not found'}, status=404)
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
-
-
-def get_divisions_api(request):
-    """API endpoint to get divisions for a department (optionally filtered by semester)"""
-    from django.http import JsonResponse
-    department_id = request.GET.get('department_id')
-    semester_id = request.GET.get('semester_id')
-    
-    if not department_id:
-        return JsonResponse({'error': 'department_id is required'}, status=400)
-    
-    try:
-        department = Department.objects.get(id=department_id, is_active=True)
-        divisions_query = Division.objects.filter(department=department, is_active=True)
-        
-        if semester_id:
-            divisions_query = divisions_query.filter(semester_id=semester_id)
-        
-        divisions = divisions_query.order_by('name')
-        divisions_data = [{'id': d.id, 'name': d.name} for d in divisions]
-        return JsonResponse({'divisions': divisions_data})
-    except Department.DoesNotExist:
-        return JsonResponse({'error': 'Department not found'}, status=404)
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
-
-
-def check_migration(request):
-	"""Check if PasswordResetOTP model exists in database"""
-	try:
-		from django.db import connection
-		from django.db.utils import OperationalError
-		
-		# Check if the table exists
-		with connection.cursor() as cursor:
-			cursor.execute("""
-				SELECT COUNT(*) 
-				FROM information_schema.tables 
-				WHERE table_schema = DATABASE() 
-				AND table_name = 'core_passwordresetotp'
-			""")
-			table_exists = cursor.fetchone()[0] > 0
-		
-		if table_exists:
-			# Try to import and use the model
-			try:
-				from .models import PasswordResetOTP
-				count = PasswordResetOTP.objects.count()
-				return JsonResponse({
-					'success': True,
-					'message': 'PasswordResetOTP model exists and is working',
-					'table_exists': True,
-					'record_count': count
-				})
-			except Exception as e:
-				return JsonResponse({
-					'success': False,
-					'message': 'Table exists but model has errors',
-					'table_exists': True,
-					'error': str(e)
-				})
-		else:
-			return JsonResponse({
-				'success': False,
-				'message': 'PasswordResetOTP table does not exist. Run migrations first.',
-				'table_exists': False
-			})
-			
-	except Exception as e:
-		return JsonResponse({
-			'success': False,
-			'message': f'Error checking database: {str(e)}'
-		})
 
 @login_required
 def search_exams(request):
@@ -2754,3 +2781,5 @@ def search_exams(request):
         })
     
     return JsonResponse({'exams': results})
+
+
