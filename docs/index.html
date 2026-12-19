@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartFace Proctor · AI-powered online exam proctoring</title>
+<meta name="description" content="SmartFace Proctor is a Django web app that proctors online MCQ exams with real-time face, gaze and head-pose tracking using MediaPipe.">
+<link rel="icon" href="favicon.ico">
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #121a30;
+    --panel-2: #18223d;
+    --line: #26324f;
+    --text: #e8ecf6;
+    --muted: #9aa6c3;
+    --accent: #5b8cff;
+    --accent-2: #36d1a6;
+    --warn: #ffb547;
+    --bad: #ff5d6c;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  /* Nav */
+  nav {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(11, 16, 32, 0.85);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); }
+  .brand img { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }
+  .links { display: flex; gap: 22px; font-size: 14px; }
+  .links a { color: var(--muted); }
+  .links a:hover { color: var(--text); text-decoration: none; }
+  @media (max-width: 760px) { .links { display: none; } }
+
+  /* Hero */
+  .hero { padding: 88px 0 64px; text-align: center; }
+  .pill {
+    display: inline-block; padding: 6px 14px; border-radius: 999px;
+    background: rgba(91, 140, 255, 0.12); color: var(--accent);
+    font-size: 13px; font-weight: 600; margin-bottom: 20px;
+  }
+  h1 { font-size: clamp(34px, 5.5vw, 56px); line-height: 1.1; letter-spacing: -0.02em; }
+  h1 span {
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hero p { max-width: 680px; margin: 20px auto 32px; color: var(--muted); font-size: 18px; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 22px; border-radius: 10px; font-weight: 600; font-size: 15px;
+    border: 1px solid var(--line); color: var(--text); background: var(--panel);
+    cursor: pointer; transition: transform .15s, background .15s;
+  }
+  .btn:hover { transform: translateY(-1px); text-decoration: none; background: var(--panel-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #4a7cf0; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 56px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+  .stat b { display: block; font-size: 28px; }
+  .stat span { color: var(--muted); font-size: 14px; }
+  @media (max-width: 760px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+
+  /* Sections */
+  section { padding: 72px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 32px; letter-spacing: -0.01em; margin-bottom: 8px; }
+  .sub { color: var(--muted); margin-bottom: 36px; max-width: 720px; }
+  .grid { display: grid; gap: 18px; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  @media (max-width: 900px) { .g3, .g2 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+  .card h3 { font-size: 18px; margin-bottom: 8px; }
+  .card p, .card li { color: var(--muted); font-size: 15px; }
+  .card ul { padding-left: 18px; }
+  .icon {
+    width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
+    background: rgba(54, 209, 166, 0.12); color: var(--accent-2); font-size: 20px; margin-bottom: 14px;
+  }
+
+  /* Demo */
+  .demo { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .demo { grid-template-columns: 1fr; } }
+  .stage {
+    position: relative; aspect-ratio: 4 / 3; background: #060912;
+    border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+  }
+  .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  .stage .placeholder {
+    position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+    color: var(--muted); padding: 24px;
+  }
+  .banner {
+    position: absolute; left: 12px; right: 12px; top: 12px; padding: 10px 14px; border-radius: 10px;
+    font-weight: 600; font-size: 14px; display: none;
+  }
+  .banner.show { display: block; }
+  .banner.warn { background: rgba(255, 181, 71, 0.92); color: #241600; }
+  .banner.bad { background: rgba(255, 93, 108, 0.94); color: #fff; }
+  .banner.info { background: rgba(91, 140, 255, 0.92); color: #fff; }
+  .frozen {
+    position: absolute; inset: 0; background: rgba(6, 9, 18, 0.88); display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px;
+  }
+  .frozen.show { display: flex; }
+  .frozen h3 { color: var(--bad); font-size: 22px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .row:last-of-type { border-bottom: 0; }
+  .row span { color: var(--muted); }
+  .tag { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .ok { background: rgba(54, 209, 166, .15); color: var(--accent-2); }
+  .mid { background: rgba(255, 181, 71, .15); color: var(--warn); }
+  .no { background: rgba(255, 93, 108, .15); color: var(--bad); }
+  .meter { height: 6px; background: var(--panel-2); border-radius: 99px; overflow: hidden; margin-top: 6px; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--warn); transition: width .2s; }
+  .warns { display: flex; gap: 6px; }
+  .warns i { width: 22px; height: 8px; border-radius: 4px; background: var(--panel-2); }
+  .warns i.on { background: var(--bad); }
+  .log { margin-top: 14px; max-height: 150px; overflow: auto; font-size: 13px; color: var(--muted); }
+  .log div { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+  .note { font-size: 13px; color: var(--muted); margin-top: 12px; }
+
+  /* Workflow */
+  .steps { counter-reset: s; display: grid; gap: 14px; }
+  .step { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: start; }
+  .step::before {
+    counter-increment: s; content: counter(s);
+    width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--panel-2); border: 1px solid var(--line); font-weight: 700; color: var(--accent);
+  }
+  .step b { display: block; }
+  .step p { color: var(--muted); font-size: 15px; }
+
+  /* Tech table */
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  td:last-child { color: var(--muted); }
+  .table-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
+
+  footer { padding: 40px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; text-align: center; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="logo.jpg" alt="">SmartFace Proctor</a>
+    <div class="links">
+      <a href="#demo">Live demo</a>
+      <a href="#features">Features</a>
+      <a href="#workflow">Workflow</a>
+      <a href="#roles">Roles</a>
+      <a href="#tech">Tech stack</a>
+      <a href="https://github.com/sahiltikande/SmartFaceProctor">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="pill">AI-powered online exam proctoring</div>
+    <h1>Fair online exams with<br><span>real-time face tracking</span></h1>
+    <p>SmartFace Proctor is a Django web app where faculty schedule MCQ exams and students take them under live webcam monitoring.
+       MediaPipe tracks the face, eyes and head and flags looking away, leaving the seat or a second person in frame.</p>
+    <div class="btns">
+      <a class="btn primary" href="#demo">▶ Try the live demo</a>
+      <a class="btn" href="https://github.com/sahiltikande/SmartFaceProctor">View source on GitHub</a>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>3</b><span>User roles</span></div>
+      <div class="stat"><b>468</b><span>Face landmarks tracked</span></div>
+      <div class="stat"><b>5</b><span>Violation types detected</span></div>
+      <div class="stat"><b>15</b><span>Database models</span></div>
+    </div>
+  </div>
+</header>
+
+<section id="demo">
+  <div class="wrap">
+    <h2>Live proctoring demo</h2>
+    <p class="sub">This runs the same detection rules the app uses, entirely in your browser. Video never leaves your device.
+      Sit still for the 20-frame calibration, then try looking away, turning your head, leaving the frame or bringing in a second person.</p>
+
+    <div class="demo">
+      <div>
+        <div class="stage" id="stage">
+          <video id="video" playsinline muted></video>
+          <canvas id="overlay"></canvas>
+          <div class="placeholder" id="placeholder">
+            <div>
+              <div style="font-size:44px">📷</div>
+              <p>Click <b>Start camera</b> to begin.<br>Your browser will ask for webcam permission.</p>
+            </div>
+          </div>
+          <div class="banner" id="banner"></div>
+          <div class="frozen" id="frozen">
+            <h3>Exam frozen</h3>
+            <p>The warning limit was reached. In the real app the exam locks for 5 minutes and faculty are notified.</p>
+            <button class="btn" id="resetBtn">Reset demo</button>
+          </div>
+        </div>
+        <div class="btns" style="justify-content:flex-start;margin-top:14px">
+          <button class="btn primary" id="startBtn">Start camera</button>
+          <button class="btn" id="stopBtn" disabled>Stop</button>
+          <button class="btn" id="recalBtn" disabled>Recalibrate</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row"><span>Status</span><b id="sStatus" class="tag mid">Idle</b></div>
+        <div class="row"><span>Faces in frame</span><b id="sFaces">–</b></div>
+        <div class="row"><span>Gaze</span><b id="sGaze" class="tag">–</b></div>
+        <div class="row"><span>Head pose</span><b id="sHead" class="tag">–</b></div>
+        <div class="row" style="display:block">
+          <div style="display:flex;justify-content:space-between"><span>Distraction timer</span><b id="sTimer">0.0 s</b></div>
+          <div class="meter"><i id="sMeter"></i></div>
+        </div>
+        <div class="row"><span>Warnings</span><div class="warns" id="sWarns"><i></i><i></i><i></i></div></div>
+        <div class="log" id="log"></div>
+        <p class="note">Thresholds match the app: distraction 10 s, absence 8 s, multiple faces 5 s, 10 s cooldown between warnings, freeze after 3 warnings.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Key features</h2>
+    <p class="sub">The full app covers the whole exam lifecycle, from scheduling to results.</p>
+    <div class="grid g3">
+      <div class="card"><div class="icon">👁</div><h3>Gaze &amp; head tracking</h3><p>Iris landmarks and nose position are compared with a per-student calibration to catch looking away or turning the head.</p></div>
+      <div class="card"><div class="icon">👥</div><h3>Multiple-face detection</h3><p>Flags a second person in front of the camera after 5 seconds.</p></div>
+      <div class="card"><div class="icon">🚪</div><h3>Absence detection</h3><p>Warns when no face is visible for 8 seconds, then freezes the exam after repeated warnings.</p></div>
+      <div class="card"><div class="icon">📊</div><h3>Excel question import</h3><p>Faculty upload an .xlsx sheet of questions, options and answers. The app parses and validates it.</p></div>
+      <div class="card"><div class="icon">⏱</div><h3>Live monitoring</h3><p>Faculty see active students, their violations and progress, and can end an exam for everyone.</p></div>
+      <div class="card"><div class="icon">🔐</div><h3>Secure accounts</h3><p>Role-based access, OTP email verification, password reset and single active session per user.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="workflow">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="sub">The end-to-end flow from creating an exam to publishing results.</p>
+    <div class="grid g2">
+      <div class="steps">
+        <div class="step"><div><b>Admin sets up the institution</b><p>Creates departments, semesters and divisions, and imports users from CSV.</p></div></div>
+        <div class="step"><div><b>Faculty schedules an exam</b><p>Picks date, time, duration, warning limit and target division, then uploads the Excel question sheet.</p></div></div>
+        <div class="step"><div><b>Students get notified</b><p>The exam appears on their dashboard with a countdown and a waiting room before start.</p></div></div>
+        <div class="step"><div><b>Calibration</b><p>The webcam captures 20 frames to learn the student's normal face and eye position.</p></div></div>
+      </div>
+      <div class="steps" style="counter-reset: s 4">
+        <div class="step"><div><b>Proctored exam</b><p>Every 2 seconds a frame goes to the server, where MediaPipe checks gaze, head pose and face count.</p></div></div>
+        <div class="step"><div><b>Warnings &amp; freeze</b><p>Violations raise warnings. Reaching the limit freezes the exam and logs the event.</p></div></div>
+        <div class="step"><div><b>Submission</b><p>Answers auto-save as the student goes. Submitting, time running out or faculty ending the exam creates the final submission.</p></div></div>
+        <div class="step"><div><b>Results</b><p>Scores are calculated instantly. Faculty review results alongside each student's violation log.</p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="roles">
+  <div class="wrap">
+    <h2>Roles &amp; responsibilities</h2>
+    <p class="sub">Three roles, each with its own dashboard and permissions.</p>
+    <div class="grid g3">
+      <div class="card"><h3>🛠 Admin</h3><ul>
+        <li>Manage users, departments, semesters and divisions</li>
+        <li>Bulk-import users from CSV</li>
+        <li>Review exams, submissions, violations and bug reports</li>
+        <li>Monitor sessions and export data</li>
+      </ul></div>
+      <div class="card"><h3>👩‍🏫 Faculty</h3><ul>
+        <li>Create, edit and schedule exams</li>
+        <li>Upload Excel question sheets</li>
+        <li>Monitor students live and end exams</li>
+        <li>View results and violation reports</li>
+      </ul></div>
+      <div class="card"><h3>🎓 Student</h3><ul>
+        <li>Verify email with OTP and complete profile</li>
+        <li>Calibrate the webcam and take exams</li>
+        <li>Receive exam notifications</li>
+        <li>View submitted exams and scores</li>
+      </ul></div>
+    </div>
+  </div>
+</section>
+
+<section id="tech">
+  <div class="wrap">
+    <h2>Tech stack &amp; why</h2>
+    <p class="sub">Each piece was chosen to keep the system simple to build, cheap to host and accurate enough for real exams.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Layer</th><th>Technology</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td>Backend</td><td>Python 3.12, Django 5.2</td><td>Built-in auth, ORM, admin and migrations, and the same language as the computer-vision code.</td></tr>
+          <tr><td>Computer vision</td><td>MediaPipe Face Mesh, OpenCV, NumPy</td><td>468 landmarks plus iris points on CPU in real time, with no GPU or model training needed.</td></tr>
+          <tr><td>Frontend</td><td>HTML, CSS, JavaScript, Django templates</td><td>Server-rendered pages keep it simple. JavaScript handles the webcam, timers and auto-save.</td></tr>
+          <tr><td>Database</td><td>MySQL / PostgreSQL / SQLite</td><td>Relational data such as users, exams, attempts and violations fits SQL well. Django switches between them by configuration.</td></tr>
+          <tr><td>Data import</td><td>pandas, openpyxl</td><td>Faculty already write questions in Excel, so parsing .xlsx avoids a manual entry screen.</td></tr>
+          <tr><td>Email</td><td>SMTP / Brevo API</td><td>OTP verification, password reset and exam notifications.</td></tr>
+          <tr><td>Deployment</td><td>Render, Gunicorn, WhiteNoise</td><td>Free tier with managed PostgreSQL, and static files served without a separate CDN.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    SmartFace Proctor · <a href="https://github.com/sahiltikande/SmartFaceProctor">Source on GitHub</a>
+    <br>This page is a static showcase. The full app (logins, exams, database) runs as a Django server.
+  </div>
+</footer>
+
+<script type="module">
+  const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+
+  // Same rule values as the Django backend (scaled to normalised landmark coordinates)
+  const CFG = {
+    calibFrames: 20,
+    gazeDev: 0.13,       // horizontal iris deviation from calibrated ratio
+    vertDev: 0.12,       // vertical head deviation
+    headDev: 0.12,       // yaw deviation
+    distractSec: 10,
+    absentSec: 8,
+    multiSec: 5,
+    cooldownSec: 10,
+    warnLimit: 3,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const video = $('video'), canvas = $('overlay'), ctx = canvas.getContext('2d');
+  let landmarker = null, stream = null, running = false, lastTs = -1;
+  let calib = [], base = null;
+  let since = { distract: null, absent: null, multi: null };
+  let lastWarn = 0, warnings = 0, frozen = false;
+
+  function setTag(el, text, cls) { el.textContent = text; el.className = 'tag ' + (cls || ''); }
+  function banner(text, cls) {
+    const b = $('banner');
+    if (!text) { b.className = 'banner'; return; }
+    b.textContent = text; b.className = 'banner show ' + cls;
+  }
+  function log(msg) {
+    const d = document.createElement('div');
+    d.textContent = new Date().toLocaleTimeString() + ' · ' + msg;
+    $('log').prepend(d);
+  }
+  function renderWarns() {
+    [...$('sWarns').children].forEach((el, i) => el.classList.toggle('on', i < warnings));
+  }
+
+  async function loadModel() {
+    const { FaceLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
+    const fileset = await FilesetResolver.forVisionTasks(CDN + '/wasm');
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: MODEL, delegate },
+      runningMode: 'VIDEO', numFaces: 2,
+      minFaceDetectionConfidence: 0.5, minTrackingConfidence: 0.5,
+    });
+    try { return await FaceLandmarker.createFromOptions(fileset, opts('GPU')); }
+    catch { return await FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
+  }
+
+  // Features from one face: iris position within the eye, yaw and pitch of the head
+  function features(lm) {
+    const ratio = (iris, a, b) => (lm[iris].x - lm[a].x) / ((lm[b].x - lm[a].x) || 1e-6);
+    const gaze = (ratio(468, 33, 133) + ratio(473, 362, 263)) / 2;
+    const yaw = (lm[1].x - lm[234].x) / ((lm[454].x - lm[234].x) || 1e-6);
+    const eyeY = (lm[33].y + lm[263].y) / 2;
+    const pitch = (lm[1].y - eyeY) / ((lm[152].y - eyeY) || 1e-6);
+    return { gaze, yaw, pitch };
+  }
+
+  function draw(faces) {
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    faces.forEach((lm, i) => {
+      ctx.fillStyle = i === 0 ? 'rgba(54,209,166,0.8)' : 'rgba(255,93,108,0.9)';
+      for (let k = 0; k < lm.length; k += 6) {
+        ctx.fillRect(lm[k].x * canvas.width - 1, lm[k].y * canvas.height - 1, 2, 2);
+      }
+      ctx.fillStyle = '#5b8cff';
+      [468, 473].forEach((k) => {
+        ctx.beginPath(); ctx.arc(lm[k].x * canvas.width, lm[k].y * canvas.height, 4, 0, Math.PI * 2); ctx.fill();
+      });
+    });
+  }
+
+  function issue(kind, now) {
+    if (now - lastWarn < CFG.cooldownSec * 1000) return;
+    lastWarn = now; warnings++; renderWarns();
+    const msg = { distract: 'Looking away from the screen', absent: 'No face detected', multi: 'Multiple faces detected' }[kind];
+    log(`Warning ${warnings}/${CFG.warnLimit}: ${msg}`);
+    banner(`⚠ Warning ${warnings}/${CFG.warnLimit}: ${msg}`, 'bad');
+    setTimeout(() => !frozen && banner(''), 3500);
+    if (warnings >= CFG.warnLimit) {
+      frozen = true; $('frozen').classList.add('show');
+      setTag($('sStatus'), 'Frozen', 'no'); log('Exam frozen');
+    }
+  }
+
+  function track(key, active, now, limit) {
+    if (!active) { since[key] = null; return 0; }
+    if (since[key] === null) since[key] = now;
+    const secs = (now - since[key]) / 1000;
+    if (secs >= limit) { issue(key, now); since[key] = now; }
+    return secs;
+  }
+
+  function loop() {
+    if (!running) return;
+    const now = performance.now();
+    if (video.readyState >= 2 && now !== lastTs) {
+      lastTs = now;
+      const res = landmarker.detectForVideo(video, now);
+      const faces = res.faceLandmarks || [];
+      draw(faces);
+      $('sFaces').textContent = faces.length;
+
+      if (!frozen) {
+        if (!base) {
+          // Calibration phase
+          if (faces.length === 1) calib.push(features(faces[0]));
+          setTag($('sStatus'), `Calibrating ${calib.length}/${CFG.calibFrames}`, 'mid');
+          banner(`Calibrating: look at the screen and keep still (${calib.length}/${CFG.calibFrames})`, 'info');
+          if (calib.length >= CFG.calibFrames) {
+            const avg = (k) => calib.reduce((s, f) => s + f[k], 0) / calib.length;
+            base = { gaze: avg('gaze'), yaw: avg('yaw'), pitch: avg('pitch') };
+            banner(''); log('Calibration complete'); setTag($('sStatus'), 'Monitoring', 'ok');
+          }
+        } else {
+          let distracted = false, timer = 0;
+          if (faces.length === 1) {
+            const f = features(faces[0]);
+            const gazeOff = Math.abs(f.gaze - base.gaze) > CFG.gazeDev;
+            const headOff = Math.abs(f.yaw - base.yaw) > CFG.headDev || Math.abs(f.pitch - base.pitch) > CFG.vertDev;
+            setTag($('sGaze'), gazeOff ? 'Away' : 'On screen', gazeOff ? 'no' : 'ok');
+            setTag($('sHead'), headOff ? 'Turned' : 'Forward', headOff ? 'no' : 'ok');
+            distracted = gazeOff || headOff;
+          } else {
+            setTag($('sGaze'), '–', ''); setTag($('sHead'), '–', '');
+          }
+          const t1 = track('distract', distracted, now, CFG.distractSec);
+          const t2 = track('absent', faces.length === 0, now, CFG.absentSec);
+          const t3 = track('multi', faces.length > 1, now, CFG.multiSec);
+          const pct = Math.max(t1 / CFG.distractSec, t2 / CFG.absentSec, t3 / CFG.multiSec);
+          timer = Math.max(t1, t2, t3);
+          $('sTimer').textContent = timer.toFixed(1) + ' s';
+          $('sMeter').style.width = Math.min(100, pct * 100) + '%';
+          const label = faces.length === 0 ? 'No face' : faces.length > 1 ? 'Multiple faces' : distracted ? 'Distracted' : 'Monitoring';
+          setTag($('sStatus'), label, label === 'Monitoring' ? 'ok' : 'mid');
+        }
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  function resetState() {
+    calib = []; base = null; since = { distract: null, absent: null, multi: null };
+    lastWarn = 0; warnings = 0; frozen = false; renderWarns();
+    $('frozen').classList.remove('show'); banner('');
+    $('sTimer').textContent = '0.0 s'; $('sMeter').style.width = '0';
+  }
+
+  $('startBtn').onclick = async () => {
+    $('startBtn').disabled = true;
+    try {
+      setTag($('sStatus'), 'Loading model…', 'mid');
+      if (!landmarker) landmarker = await loadModel();
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
+      video.srcObject = stream; await video.play();
+      $('placeholder').style.display = 'none';
+      $('stopBtn').disabled = false; $('recalBtn').disabled = false;
+      resetState(); running = true; log('Camera started'); loop();
+    } catch (e) {
+      $('startBtn').disabled = false;
+      setTag($('sStatus'), 'Error', 'no');
+      log('Could not start: ' + (e.message || e));
+    }
+  };
+  $('stopBtn').onclick = () => {
+    running = false;
+    stream && stream.getTracks().forEach((t) => t.stop());
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    $('placeholder').style.display = '';
+    $('startBtn').disabled = false; $('stopBtn').disabled = true; $('recalBtn').disabled = true;
+    setTag($('sStatus'), 'Idle', 'mid'); banner(''); log('Camera stopped');
+  };
+  $('recalBtn').onclick = () => { resetState(); log('Recalibrating'); };
+  $('resetBtn').onclick = () => { resetState(); log('Demo reset'); };
+</script>
+</body>
+</html>
